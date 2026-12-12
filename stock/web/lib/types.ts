@@ -71,7 +71,36 @@ export interface Signal {
   spark: number[]; // 최근 52주 종가 + 현재가
   weeks: WeekSummary[]; // 최근 4주, 오래된 것부터
   urgent: string; // 최근 10일 누가 더 급한가
+  stageNow: 1 | 2 | 3; // 최근 4주 거래량만 본 숫자 (단계 숫자는 내려오지 않으므로 다를 수 있다)
+  move5: number; // 최근 5거래일 등락 %
+  below20: boolean; // 20일 평균 가격 아래
+  days: Day[]; // 전주와 이번 주의 일봉
   flow: "up" | "down" | null; // 4주 중 3주 이상 같은 방향
+}
+
+/** 단계보다 앞서는 세상일 */
+export interface MarketEvent {
+  type: "cut" | "hike" | "major";
+  country: "KR" | "US" | "JP" | "OTHER";
+  title: string;
+  link: string;
+  since: string;
+  last: string;
+  ignored?: boolean;
+}
+
+/** 화면과 알림에 쓰는 최종 타이밍. 단계에서 나왔거나, 특정 상황이 단계를 덮었다. */
+export interface Call {
+  action: Action;
+  rule: string; // STRATEGY.md 규칙 ID
+  why: string; // 핵심 한 문장
+  week: string;
+}
+
+export interface Day {
+  d: string; // YYYYMMDD
+  c: number;
+  v: number;
 }
 
 export interface Trend {
@@ -86,6 +115,7 @@ export interface Item extends Position {
   rank?: number; // 미국 시가총액 순위 (Top 10)
   group?: string; // 관심 그룹
   signal: Signal | null;
+  call?: Call | null;
   asOf?: string; // 차트를 읽은 시각
   trend?: Trend;
   news: News[];
@@ -106,6 +136,7 @@ export interface Snapshot {
   macroAt: string;
   trades: Trade[];
   tradesAt: string;
+  events?: MarketEvent[];
   opinion?: string;
   kbError?: string;
 }

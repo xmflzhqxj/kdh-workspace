@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   const items = (await db.get<Snapshot>("snapshot"))?.items ?? [];
   const lines = items
     .flatMap((i) => {
-      const action = i.signal && shown(i.signal.action, i.qty > 0);
+      const action = i.signal && shown(i.call?.action ?? i.signal.action, i.qty > 0);
       return action === "매수" || action === "매도" ? [{ owned: i.qty > 0, text: `${i.name} ${action}타이밍 (${i.signal!.phase})` }] : [];
     })
     .sort((a, b) => Number(b.owned) - Number(a.owned));

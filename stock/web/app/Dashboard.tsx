@@ -1,6 +1,7 @@
 "use client";
 
 import { startRegistration } from "@simplewebauthn/browser";
+import { RotateCw, Settings as Gear } from "./icons";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -8,6 +9,7 @@ import { shown } from "@/lib/engine";
 import type { Alert, Item, News, Position, Snapshot, Trade, Watch } from "@/lib/types";
 import { kindOf } from "@/lib/universe";
 import { PhaseBar, Timing } from "./PhaseBar";
+import WeekCompare from "./WeekCompare";
 
 interface Props {
   account: { positions: Position[]; live: string | null; error?: string };
@@ -22,7 +24,7 @@ interface Props {
 
 /** 화면의 한 줄: 방금 읽은 잔고 + 마지막 분석 결과 */
 type View = Position &
-  Partial<Pick<Item, "signal" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error">> & { kind: Item["kind"]; rank?: number; group?: string };
+  Partial<Pick<Item, "signal" | "call" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error">> & { kind: Item["kind"]; rank?: number; group?: string };
 
 const TABS = ["개별주", "ETF", "Top 10", "관심", "더보기"] as const;
 /** 같은 회사의 다른 주식은 Top 10 에 있으면 관심에서 숨긴다 */
@@ -36,7 +38,7 @@ const tone = (v: number) => (v > 0 ? "text-up" : v < 0 ? "text-down" : "text-mut
 const when = (iso: string) =>
   new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const monthDay = (w: string) => `${Number(w.slice(4, 6))}/${Number(w.slice(6, 8))}`;
-const action = (v: View) => (v.signal ? shown(v.signal.action, v.qty > 0) : null);
+const action = (v: View) => (v.signal ? shown(v.call?.action ?? v.signal.action, v.qty > 0) : null);
 /** 팔 것, 살 것, 나머지 순 */
 const order = (v: View) => ({ 매도: 0, 매수: 1, 보유: 2, 기다림: 3 })[action(v) ?? "기다림"];
 
@@ -168,6 +170,20 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
       </summary>
 
       <div className="space-y-4 px-3.5 pb-5 pt-1">
+        {s && act && (
+          <div className="rounded-xl bg-soft px-3.5 py-3">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
+              현재 단계: {s.phase}
+              <Timing action={act} />
+            </p>
+            {view.call && (
+              <p className="mt-1 text-sm leading-6">
+                <b>이유:</b> {view.call.why}
+                {!owned && (view.call.action === "매도" || view.call.action === "보유") && " 갖고 있지 않으니 사지 않고 기다립니다."}
+              </p>
+            )}
+          </div>
+        )}
         {view.error && <p role="alert" className="text-sm text-up">{view.error}. 잠시 뒤 다시 분석해 주세요.</p>}
         {price != null && (
           <p className="num text-2xl font-bold">
@@ -177,6 +193,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
         )}
         {s && week && (
           <>
+            {s.days && <WeekCompare days={s.days} />}
             <Chart values={s.spark} market={view.market} />
             <div>
               <p className="text-sm leading-6">
@@ -249,6 +266,63 @@ async function subscribePush() {
   return r.sent ? "알림을 켰습니다. 확인용 알림을 보냈습니다." : "알림을 켰습니다.";
 }
 
+async function registerFace() {
+  if (!window.PublicKeyCredential) throw new Error("이 브라우저에서는 Face ID를 쓸 수 없습니다.");
+  const optionsJSON = await send("/api/passkey/register", undefined, "GET");
+  try {
+    await send("/api/passkey/register", await startRegistration({ optionsJSON }));
+  } catch (e) {
+    const name = (e as Error).name;
+    if (name === "InvalidStateError") return "이 기기는 이미 등록되어 있습니다.";
+    if (name === "NotAllowedError") return "등록이 취소되었습니다.";
+    throw e;
+  }
+  return "Face ID를 등록했습니다. 다음부터 로그인 화면에서 'Face ID로 들어가기'를 누르세요.";
+}
+
+/** 아직 Face ID 를 하나도 등록하지 않았으면 첫 화면에서 바로 켤 수 있게 한다 */
+function FaceCard({ onDone }: { onDone: () => void }) {
+  const { message, busy, run } = useTask();
+  const [able, setAble] = useState(false);
+  useEffect(() => setAble(!!window.PublicKeyCredential), []);
+  if (!able) return null;
+  return (
+    <section className="panel mt-3 p-4" aria-label="Face ID 켜기">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm leading-5"><b>Face ID로 들어가기</b><span className="block text-xs text-muted">한 번 등록하면 비밀번호를 안 쳐도 됩니다.</span></p>
+        <button className="btn shrink-0 !bg-primary text-white" disabled={busy} onClick={() => run(async () => { const r = await registerFace(); onDone(); return r; })}>Face ID 켜기</button>
+      </div>
+      {message && <p role="status" className="mt-2 text-sm text-muted">{message}</p>}
+    </section>
+  );
+}
+
+/** 새로 배포된 버전이 있으면 알려준다 */
+function UpdateBanner() {
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      const json = await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (json?.build && json.build !== process.env.NEXT_PUBLIC_BUILD) setStale(true);
+    };
+    check();
+    const timer = setInterval(check, 60000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+  if (!stale) return null;
+  return (
+    <div role="status" className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-primary px-4 py-3 text-white shadow-card">
+      <p className="text-sm font-semibold">새 버전이 있습니다</p>
+      <button type="button" className="btn shrink-0 !bg-card text-ink" onClick={() => location.reload()}>새로고침</button>
+    </div>
+  );
+}
+
 /** 이 기기가 알림을 안 받고 있을 때만 첫 화면에 보인다 */
 function PushCard() {
   const [needed, setNeeded] = useState(false);
@@ -319,21 +393,7 @@ function Trades({ trades }: { trades: Trade[] }) {
 
 function Settings({ expiry, calls, passkeyCount, onDone }: Pick<Props, "expiry" | "calls" | "passkeyCount"> & { onDone: () => void }) {
   const { message, busy, run } = useTask();
-  const addFace = () =>
-    run(async () => {
-      if (!window.PublicKeyCredential) throw new Error("이 브라우저에서는 Face ID를 쓸 수 없습니다.");
-      const optionsJSON = await send("/api/passkey/register", undefined, "GET");
-      try {
-        await send("/api/passkey/register", await startRegistration({ optionsJSON }));
-      } catch (e) {
-        const name = (e as Error).name;
-        if (name === "InvalidStateError") return "이 기기는 이미 등록되어 있습니다.";
-        if (name === "NotAllowedError") return "등록이 취소되었습니다.";
-        throw e;
-      }
-      onDone();
-      return "Face ID를 등록했습니다. 다음부터 로그인 화면에서 'Face ID로 들어가기'를 누르세요.";
-    });
+  const addFace = () => run(async () => { const r = await registerFace(); onDone(); return r; });
   return (
     <div className="space-y-4 px-4 pb-4">
       <div className="flex flex-wrap gap-2">
@@ -361,6 +421,7 @@ function Settings({ expiry, calls, passkeyCount, onDone }: Pick<Props, "expiry" 
         </button>
       </div>
       <p role="status" className="min-h-6 text-sm text-muted">{message}</p>
+      <p className="num text-xs text-muted">버전 {process.env.NEXT_PUBLIC_VERSION} · {when(process.env.NEXT_PUBLIC_BUILD!)} 배포</p>
       {calls && (
         <p className="num text-xs leading-5 text-muted">
           KB 호출 {calls.date} 기준 {calls.n.toLocaleString("ko-KR")}회. KB는 한도와 사용량을 알려주지 않아 앱이 직접 센 값입니다.
@@ -403,9 +464,9 @@ function Settings({ expiry, calls, passkeyCount, onDone }: Pick<Props, "expiry" 
   );
 }
 
-function Fold({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
+function Fold({ id, title, children }: { id?: string; title: React.ReactNode; children: React.ReactNode }) {
   return (
-    <details className="panel overflow-hidden">
+    <details id={id} className="panel scroll-mt-16 overflow-hidden">
       <summary className="min-h-12 px-4 py-3.5 font-bold hover:bg-soft">{title}</summary>
       {children}
     </details>
@@ -418,6 +479,8 @@ export default function Dashboard({ account, snapshot, watch, top, alerts, expir
   const [tab, setTab] = useState(0);
   const [group, setGroup] = useState("");
   const touch = useRef<{ x: number; y: number } | null>(null);
+  const pullFrom = useRef<{ x: number; y: number } | null>(null);
+  const [pull, setPull] = useState(0);
   const refresh = () => router.refresh();
 
   // 화면을 보고 있는 동안 1분마다 KB 잔고를 다시 읽는다
@@ -436,6 +499,7 @@ export default function Dashboard({ account, snapshot, watch, top, alerts, expir
       kind: kindOf(p.name),
       price: p.price ?? signal?.price ?? null,
       signal,
+      call: signal ? i?.call : null,
       trend: p.qty > 0 ? i?.trend : undefined,
       news: i?.news,
       newsAt: i?.newsAt,
@@ -490,18 +554,51 @@ export default function Dashboard({ account, snapshot, watch, top, alerts, expir
       refresh();
     });
   };
+  const openSettings = () => {
+    setTab(TABS.length - 1);
+    setTimeout(() => {
+      const box = document.getElementById("settings") as HTMLDetailsElement | null;
+      if (!box) return;
+      box.open = true;
+      box.scrollIntoView({ block: "start" });
+    }, 50);
+  };
   const select = (i: number) => setTab(Math.min(TABS.length - 1, Math.max(0, i)));
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-16 pt-[max(1rem,env(safe-area-inset-top))]">
+    <main
+      className="mx-auto max-w-2xl px-4 pb-16 pt-[max(1rem,env(safe-area-inset-top))]"
+      // 맨 위에서 아래로 당기면 앱 코드까지 다시 불러온다
+      onTouchStart={(e) => (pullFrom.current = window.scrollY <= 0 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null)}
+      onTouchMove={(e) => {
+        if (!pullFrom.current) return;
+        const dy = e.touches[0].clientY - pullFrom.current.y;
+        setPull(dy > 0 && dy > Math.abs(e.touches[0].clientX - pullFrom.current.x) * 1.5 ? dy : 0);
+      }}
+      onTouchEnd={() => {
+        if (pull > 110 && window.scrollY <= 0) location.reload();
+        pullFrom.current = null;
+        setPull(0);
+      }}
+    >
+      {pull > 40 && <p role="status" className="pb-2 text-center text-xs font-semibold text-muted">{pull > 110 ? "놓으면 새로고침" : "더 당기면 새로고침"}</p>}
+      <UpdateBanner />
       <header className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-bold">주식 알리미</h1>
           <p className="num text-xs text-muted">{snapshot ? `${when(snapshot.scannedAt)} 분석` : "아직 분석한 적이 없습니다"}</p>
         </div>
-        <button className="btn shrink-0 !bg-primary text-white" disabled={scan.busy} onClick={() => scan.run(async () => { await send("/api/scan"); refresh(); })}>
-          {scan.busy ? "분석 중" : "지금 분석"}
-        </button>
+        <div className="flex shrink-0 items-center">
+          <button type="button" aria-label="설정" onClick={openSettings} className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-soft active:scale-95">
+            <Gear />
+          </button>
+          <button type="button" aria-label="새로고침" onClick={() => location.reload()} className="mr-1 flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-soft active:scale-95">
+            <RotateCw />
+          </button>
+          <button className="btn !bg-primary text-white" disabled={scan.busy} onClick={() => scan.run(async () => { await send("/api/scan"); refresh(); })}>
+            {scan.busy ? "분석 중" : "지금 분석"}
+          </button>
+        </div>
       </header>
       {scan.message && !scan.busy && <p role="alert" className="mt-3 rounded-xl bg-up-soft px-4 py-3 text-sm text-up">{scan.message}</p>}
       {(account.error || snapshot?.kbError) && (
@@ -515,6 +612,7 @@ export default function Dashboard({ account, snapshot, watch, top, alerts, expir
         </p>
       )}
       <PushCard />
+      {passkeyCount === 0 && <FaceCard onDone={refresh} />}
 
       <section className="mt-4" aria-label="총 평가금액">
         <p className="num text-xs text-muted">주식·ETF 평가금액{account.live ? ` · KB ${when(account.live)}` : ""}</p>
@@ -605,6 +703,29 @@ export default function Dashboard({ account, snapshot, watch, top, alerts, expir
         </section>
         <section role="tabpanel" id="panel-4" aria-labelledby="tab-4" hidden={tab !== 4} className="space-y-3">
           {snapshot?.opinion && <p className="panel whitespace-pre-line p-4 text-sm leading-6"><b>AI 의견</b> {snapshot.opinion}</p>}
+          {!!snapshot?.events?.length && (
+            <div className="panel p-4">
+              <h2 className="font-bold">타이밍에 반영 중인 사건</h2>
+              <ul className="mt-1 divide-y divide-line">
+                {snapshot.events.map((ev) => (
+                  <li key={`${ev.type}:${ev.country}`} className="flex items-start justify-between gap-3 py-2.5">
+                    <a href={ev.link} target="_blank" rel="noreferrer" className="min-w-0 text-sm leading-6 hover:underline">
+                      <b>{{ KR: "한국", US: "미국", JP: "일본", OTHER: "해외" }[ev.country]} {{ cut: "금리 인하", hike: "금리 인상", major: "중대 변수" }[ev.type]}</b>
+                      <span className="block text-xs leading-5 text-muted">{ev.title}</span>
+                    </a>
+                    <button
+                      type="button"
+                      className="btn shrink-0"
+                      disabled={scan.busy}
+                      onClick={() => confirm("잘못 읽은 사건이면 무시합니다. 무시할까요?") && scan.run(async () => { await send("/api/events", { type: ev.type, country: ev.country }); await send("/api/scan"); refresh(); })}
+                    >
+                      무시
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {snapshot && (
             <div className="panel p-4">
               <h2 className="font-bold">시장과 세계</h2>
@@ -645,7 +766,7 @@ export default function Dashboard({ account, snapshot, watch, top, alerts, expir
             </ul>
           </Fold>
           <Fold title="매매 내역"><Trades trades={snapshot?.trades ?? []} /></Fold>
-          <Fold title="Face ID · 알림 · 비밀번호"><Settings expiry={expiry} calls={calls} passkeyCount={passkeyCount} onDone={refresh} /></Fold>
+          <Fold id="settings" title="Face ID · 알림 · 비밀번호"><Settings expiry={expiry} calls={calls} passkeyCount={passkeyCount} onDone={refresh} /></Fold>
           <Link href="/guide" className="panel flex min-h-12 items-center px-4 font-bold hover:bg-soft">투자 지침 보기</Link>
         </section>
       </div>

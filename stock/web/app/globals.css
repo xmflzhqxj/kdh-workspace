@@ -11,6 +11,7 @@
   --color-line: oklch(0.912 0.007 85);
   --color-soft: oklch(0.955 0.006 85);
   --color-primary: oklch(0.23 0.022 256);
+  --color-past: oklch(0.8 0.008 85);
   --color-up: oklch(0.54 0.2 24);
   --color-up-soft: oklch(0.955 0.032 24);
   --color-down: oklch(0.51 0.175 248);

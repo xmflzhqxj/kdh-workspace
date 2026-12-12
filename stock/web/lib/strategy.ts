@@ -4,6 +4,7 @@ import path from "node:path";
 export interface Config {
   volLow: number; volUp: number; volBurst: number; volRising: number; a1Weeks: number;
   urgentSell: number; urgentBuy: number; rateMovePoint: number; oilMovePct: number; maxWeight: number; newsMinutes: number;
+  eventHeadlines: number; spillDrop: number; spikeMove: number; reactionNews: number; reactionDrop: number;
   goodWords: string[]; badWords: string[]; majorWords: string[]; severeWords: string[];
 }
 

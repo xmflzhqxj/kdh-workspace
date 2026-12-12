@@ -1,13 +1,14 @@
 import { opinion } from "./ai";
 import { db } from "./db";
-import { shown } from "./engine";
+import { countryOf, decide, shown } from "./engine";
+import { active, readEvents } from "./events";
 import { readSignal } from "./history";
 import { kbSession, type KbSession } from "./kb";
 import { fetchSeries } from "./market";
 import { fetchNews } from "./news";
 import { sendPush } from "./push";
 import { loadStrategy, type Config } from "./strategy";
-import type { Action, Item, News, Position, Signal, Snapshot, Trend, Watch } from "./types";
+import type { Action, Item, MarketEvent, News, Position, Signal, Snapshot, Trend, Watch } from "./types";
 import { kindOf, top10 } from "./universe";
 
 const INDICES = [["^KS11", "코스피"], ["^GSPC", "S&P500"], ["^IXIC", "나스닥"]] as const;
@@ -20,6 +21,7 @@ const NEWS_BUDGET = 6;
 const stamp = () =>
   `${new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} 기준`;
 const bars = (phase: string) => "■".repeat(Number(phase[1])) + "□".repeat(3 - Number(phase[1]));
+const NATION = { KR: "한국", US: "미국", JP: "일본", OTHER: "해외" } as const;
 const signed = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
 const age = (iso: string | undefined) => (iso ? Date.now() - Date.parse(iso) : Infinity);
 const today = () => new Date(Date.now() + 9 * HOUR).toISOString().slice(0, 10);
@@ -49,12 +51,15 @@ function judgeTrend(item: Item, dir: "up" | "down", c: Config, since: string): T
 }
 
 /** 타이밍은 바꾸지 않고, 눌렀을 때 함께 확인할 것만 모은다 (STRATEGY.md 5장) */
-function cautionsFor(item: Item, c: Config, snap: Pick<Snapshot, "macroNews" | "oil" | "rate">, total: number) {
+function cautionsFor(item: Item, c: Config, snap: Pick<Snapshot, "macroNews" | "oil" | "rate">, events: MarketEvent[], total: number) {
   const out: string[] = [];
   const severe = item.news.find((n) => c.severeWords.some((w) => n.title.includes(w)));
   if (severe) out.push(`중대한 뉴스: ${severe.title}`);
-  const major = snap.macroNews.filter((n) => n.major);
-  if (major.length >= 2) out.push(`전쟁·정책 같은 큰 변수가 있습니다: ${major[0].title}`);
+  const country = countryOf(item.name, item.market);
+  for (const e of events) {
+    if (e.type === "hike" && (e.country === country || (country === "KR" && e.country === "US"))) out.push(`${NATION[e.country]}이 금리를 올렸습니다. 주식시장에는 부담입니다`);
+    if (e.type === "major") out.push(`중대한 변수 뉴스: ${e.title}`);
+  }
   if (snap.oil && Math.abs(snap.oil.change) >= c.oilMovePct) out.push(`국제 유가가 4주 동안 ${signed(snap.oil.change)} 움직였습니다`);
   const usExposed = item.market === "US" || (item.kind === "etf" && /미국|S&P|나스닥|다우/.test(item.name));
   if (usExposed && snap.rate && Math.abs(snap.rate.change) >= c.rateMovePoint) {
@@ -118,7 +123,8 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       rank: rank >= 0 ? rank + 1 : undefined,
       group: watch.find((w) => w.symbol === p.symbol)?.group,
       signal: before?.asOf ? before.signal : null,
-      asOf: before?.asOf,
+      call: before?.call,
+      asOf: before?.signal && !before.signal.days ? undefined : before?.asOf,
       news: before?.news ?? [],
       newsAt: before?.newsAt,
       newsFailed: before?.newsFailed,
@@ -178,8 +184,18 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     if (signal) markets.push({ symbol, name, signal });
   }
 
+  // 금리 결정·중대한 변수는 30분마다 확인하고, 단계보다 앞서는 상황인지 종목마다 판단한다
+  let events = (await db.get<MarketEvent[]>("events")) ?? [];
+  if (freshMacro) {
+    events = await readEvents(events, c);
+    await db.set("events", events);
+  }
+  const live = events.filter((e) => active(e));
   const total = items.reduce((sum, i) => sum + i.valueKrw, 0);
-  for (const i of items) i.cautions = cautionsFor(i, c, { macroNews, oil, rate }, total);
+  for (const i of items) {
+    i.cautions = cautionsFor(i, c, { macroNews, oil, rate }, live, total);
+    i.call = i.signal?.days ? decide(i, i.signal, live, c, i.call) : null;
+  }
 
   // 7) 매매 내역은 6시간마다
   let trades = prev?.trades ?? [];
@@ -197,13 +213,13 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   // 8) 알림: 처음 들어설 때 한 번, 다음 주에 한 번 더, 풀리면 "지켜보기"
   const time = stamp();
   const told = (await db.get<Record<string, Told>>("signals")) ?? {};
-  const events: { item: Item; key: string; title: string; line: string }[] = [];
+  const alerts: { item: Item; key: string; title: string; line: string }[] = [];
   const first: Item[] = [];
   for (const i of items) {
     const s = i.signal;
-    if (!s || i.error) continue;
+    if (!s || !i.call || i.error) continue;
     const mine = i.qty > 0;
-    const action = shown(s.action, mine);
+    const action = shown(i.call.action, mine);
     const timing = action === "매수" || action === "매도";
     const before = told[i.symbol];
     const next: Told = { action, owned: mine, week: s.week, price: s.price };
@@ -214,18 +230,18 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       told[i.symbol] = next; // 다 판 종목: 조용히 새로 시작
     } else if (timing && before.action !== action) {
       told[i.symbol] = next;
-      events.push({ item: i, key: `${i.symbol}:${action}:${s.week}`, title: `${action}타이밍 · ${i.name}`, line: `${s.phase} 단계에 들어섰습니다` });
+      alerts.push({ item: i, key: `${i.symbol}:${action}:${s.week}`, title: `${action}타이밍 · ${i.name}`, line: i.call.why });
     } else if (timing && s.week > before.week && !before.followed) {
       told[i.symbol] = { ...before, owned: mine, followed: true };
       const move = (s.price / before.price - 1) * 100;
       const note =
         action === "매도"
           ? move < 0 ? "더 내렸고 단계도 그대로라 매도타이밍이 이어집니다" : "가격은 버텼지만 단계는 아직 매도 쪽입니다"
-          : move > 0 ? "오르기 시작했고 단계도 그대로입니다" : "아직 싸지만 단계는 그대로 매수 쪽입니다";
-      events.push({ item: i, key: `${i.symbol}:follow:${s.week}`, title: `한 주 뒤에도 ${action}타이밍 · ${i.name}`, line: `첫 알림 뒤 ${signed(move)}. ${note}` });
+          : move > 0 ? "오르기 시작했고 판단은 그대로입니다" : "아직 싸지만 판단은 그대로 매수입니다";
+      alerts.push({ item: i, key: `${i.symbol}:follow:${s.week}`, title: `한 주 뒤에도 ${action}타이밍 · ${i.name}`, line: `첫 알림 뒤 ${signed(move)}. ${note}` });
     } else if (!timing && (before.action === "매수" || before.action === "매도")) {
       told[i.symbol] = next;
-      events.push({ item: i, key: `${i.symbol}:watch:${s.week}`, title: `지금은 지켜보기 · ${i.name}`, line: `${before.action}타이밍이 끝나고 ${s.phase} 단계가 됐습니다` });
+      alerts.push({ item: i, key: `${i.symbol}:watch:${s.week}`, title: `지금은 지켜보기 · ${i.name}`, line: `${before.action}타이밍이 끝났습니다. ${i.call.why}` });
     } else {
       told[i.symbol] = { ...before, owned: mine, action };
     }
@@ -236,18 +252,19 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     const week = s.weeks[s.weeks.length - 1];
     return [
       `${s.phase} ${bars(s.phase)} · 최근 1주 ${signed(week.change)}, 거래량 평소의 ${week.vol.toFixed(1)}배`,
-      strategy.rules[`C-${s.phase}`],
+      i.call!.why,
+      strategy.rules[i.call!.rule],
       ...i.cautions.map((t) => `확인: ${t}`),
     ].filter(Boolean).join("\n");
   };
 
   const sent: { title: string; line: string }[] = [];
   if (first.length) {
-    const lines = first.map((i) => `${i.name} ${shown(i.signal!.action, i.qty > 0)}타이밍 (${i.signal!.phase})`);
+    const lines = first.map((i) => `${i.name} ${shown(i.call!.action, i.qty > 0)}타이밍 (${i.signal!.phase})`);
     const { added } = await db.addAlert(`first:${first.map((i) => i.symbol).join(",")}`, `지금 타이밍인 종목 ${first.length}개`, `${time}\n${lines.join("\n")}`);
     if (added) sent.push({ title: `지금 타이밍인 종목 ${first.length}개`, line: lines.slice(0, 5).join("\n") });
   }
-  for (const e of events) {
+  for (const e of alerts) {
     const { added } = await db.addAlert(e.key, e.title, `${time} · ${e.line}\n${detail(e.item)}`);
     if (added) sent.push({ title: e.title, line: e.line });
   }
@@ -270,7 +287,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     if (!dir) continue;
     const t = judgeTrend(i, dir, c, before?.dir === dir ? before.since : today());
     nextTrends[i.symbol] = t;
-    const timing = i.signal.action === "매수" || i.signal.action === "매도";
+    const timing = i.call?.action === "매수" || i.call?.action === "매도";
     if (timing && !t.verdict.includes("팔지")) continue; // 단계가 먼저다
     i.trend = t;
     if (before && before.dir === t.dir && before.verdict === t.verdict) continue;
@@ -291,9 +308,10 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     macroAt: freshMacro ? new Date().toISOString() : prev!.macroAt,
     trades,
     tradesAt,
+    events: live,
     kbError,
   };
-  const changed = events.filter((e) => shown(e.item.signal!.action, e.item.qty > 0) !== "기다림").map((e) => e.item);
+  const changed = alerts.filter((a) => shown(a.item.call!.action, a.item.qty > 0) !== "기다림").map((a) => a.item);
   snapshot.opinion = changed.length ? ((await opinion(strategy.text, snapshot, changed)) ?? undefined) : prev?.opinion;
 
   await db.set("snapshot", snapshot);

@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { classify, completeWeeks, toWeeks, urgency } from "./engine";
+import { classify, completeWeeks, monday, toWeeks, urgency } from "./engine";
 import { fetchSeries, type Series } from "./market";
 import type { Config } from "./strategy";
 import type { Market, Signal, WeekBar } from "./types";
@@ -28,6 +28,18 @@ async function firstOf(list: string[], range: string): Promise<{ ticker: string;
   throw failure;
 }
 
+/** 차트로 확인할 때 쓰는 값과, 전주·이번 주 일봉 */
+function recent({ bars, price }: Series) {
+  const last20 = bars.slice(-20);
+  const before = bars[Math.max(0, bars.length - 6)].close;
+  const mondays = [...new Set(bars.slice(-15).map((b) => monday(b.date)))].slice(-2);
+  return {
+    move5: (price / before - 1) * 100,
+    below20: price < last20.reduce((s, b) => s + b.close, 0) / last20.length,
+    days: bars.slice(-12).filter((b) => mondays.includes(monday(b.date))).map((b) => ({ d: b.date, c: b.close, v: b.volume })),
+  };
+}
+
 export async function readSignal(symbol: string, market: Market, c: Config): Promise<Signal> {
   const key = `hist:${symbol}`;
   const stored = await db.get<Stored>(key);
@@ -54,5 +66,6 @@ export async function readSignal(symbol: string, market: Market, c: Config): Pro
     day: ((data.price - data.prevClose) / data.prevClose) * 100,
     spark: [...weeks.slice(-52).map((w) => w.c), data.price],
     urgent: urgency(data.bars, c),
+    ...recent(data),
   };
 }
