@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { daysLeft } from "@/lib/expiry";
 import { kbSession } from "@/lib/kb";
 import { passkeys } from "@/lib/passkey";
+import { loadStrategy } from "@/lib/strategy";
 import type { Position, Snapshot, Watch } from "@/lib/types";
 import Dashboard from "./Dashboard";
 
@@ -22,14 +23,13 @@ async function livePositions() {
 
 export default async function Page() {
   const account = await livePositions();
-  const [snapshot, watch, top, alerts, expiry, calls, keys] = await Promise.all([
+  const [snapshot, watch, top, expiry, keys] = await Promise.all([
     db.get<Snapshot>("snapshot"),
     db.get<Watch[]>("watch"),
     db.get<{ list: Watch[] }>("top10"),
-    db.alerts(),
     daysLeft(),
-    db.get<{ date: string; n: number }>("kb_calls"),
     passkeys(),
   ]);
-  return <Dashboard account={account} snapshot={snapshot} watch={watch ?? []} top={top?.list ?? []} alerts={alerts} expiry={expiry} calls={calls} passkeyCount={keys.length} />;
+  const { oilMovePct: oil, rateMovePoint: rate } = loadStrategy().config;
+  return <Dashboard account={account} snapshot={snapshot} watch={watch ?? []} top={top?.list ?? []} expiry={expiry} passkeyCount={keys.length} thresholds={{ oil, rate }} />;
 }

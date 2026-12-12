@@ -1,7 +1,10 @@
 import type { Kind, Watch } from "./types";
 
 const ETF = /^(KODEX|TIGER|ACE|SOL|RISE|PLUS|HANARO|KOSEF|KBSTAR|ARIRANG|TIMEFOLIO|KIWOOM|1Q|GLOBAL X|ROUNDHILL|INVESCO|SPDR|ISHARES|VANGUARD)(\s|$)|ETF/i;
-export const kindOf = (name: string): Kind => (ETF.test(name) ? "etf" : "stock");
+/** 데이터(Yahoo)로는 회사 주식이지만 내가 ETF 탭에서 보는 종목. 회사의 중대 뉴스 규칙은 그대로 적용한다. */
+const AS_ETF = /^모빌리티 글로벌/;
+export const isCompany = (name: string) => AS_ETF.test(name);
+export const kindOf = (name: string): Kind => (ETF.test(name) || AS_ETF.test(name) ? "etf" : "stock");
 
 export interface Ranked {
   symbol: string;

@@ -60,6 +60,17 @@ export interface WeekSummary {
   vol: number; // 평소(1년 중앙값) 대비 배수
 }
 
+/** 끝난 4주(한 달)와 그 전 4주의 비교. 날짜는 YYYYMMDD */
+export interface Month {
+  from: string;
+  to: string;
+  prevFrom: string;
+  prevTo: string;
+  change: number; // 최근 한 달 가격 %
+  prevChange: number; // 전 달 가격 %
+  vol: number; // 하루 평균 거래량: 최근 한 달 ÷ 전 달
+}
+
 export interface Signal {
   phase: Phase;
   action: Action;
@@ -77,6 +88,9 @@ export interface Signal {
   below20: boolean; // 20일 평균 가격 아래
   days: Day[]; // 전주와 이번 주의 일봉
   flow: "up" | "down" | null; // 4주 중 3주 이상 같은 방향
+  month?: Month;
+  math?: Phase; // 수학 계산 단계 (AI 판단을 적용해도 남긴다)
+  ai?: { phase: Phase; reason: string };
 }
 
 /** 단계보다 앞서는 세상일 */

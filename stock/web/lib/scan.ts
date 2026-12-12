@@ -3,6 +3,7 @@ import { db } from "./db";
 import { countryOf, decide, severeNews, shown } from "./engine";
 import { active, readEvents } from "./events";
 import { readSignal } from "./history";
+import { crossCheck } from "./judge";
 import { kbSession, type KbSession } from "./kb";
 import { fetchSeries } from "./market";
 import { fetchNews } from "./news";
@@ -124,7 +125,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       group: watch.find((w) => w.symbol === p.symbol)?.group,
       signal: before?.asOf ? before.signal : null,
       call: before?.call,
-      asOf: before?.signal && !before.signal.since ? undefined : before?.asOf,
+      asOf: before?.signal && !before.signal.month ? undefined : before?.asOf,
       news: before?.news ?? [],
       newsAt: before?.newsAt,
       newsFailed: before?.newsFailed,
@@ -151,6 +152,12 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     if (i.signal && i.price) i.signal = { ...i.signal, price: i.price }; // 보유 종목 현재가는 KB 값
     else if (i.signal) i.price = i.signal.price;
   }
+
+  // 4-1) AI 교차 판단: 수학 계산과 다르면 AI 를 따른다
+  const judged = items.filter((i) => i.signal?.since);
+  const targetsForAi = judged.map((i) => ({ symbol: i.symbol, name: i.name, market: i.market, signal: i.signal! }));
+  await crossCheck(targetsForAi, strategy.text, c, (t) => has(t.symbol));
+  targetsForAi.forEach((t, n) => (judged[n].signal = t.signal));
 
   // 5) 뉴스: 보유는 newsMinutes 마다, 나머지는 오래된 것부터 조금씩
   const queries = (await db.get<Record<string, string>>("news_query")) ?? {};

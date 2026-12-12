@@ -1,0 +1,234 @@
+"use client";
+
+import { useState } from "react";
+import { shown } from "@/lib/engine";
+import type { Item, Month, News, Position } from "@/lib/types";
+import { money, monthDay, PhaseBar, send, signed, Timing, tone, when, won } from "./shared";
+import WeekCompare from "./WeekCompare";
+
+/** 화면의 한 줄: 방금 읽은 잔고 + 마지막 분석 결과 */
+export type View = Position &
+  Partial<Pick<Item, "signal" | "call" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error">> & { kind: Item["kind"]; rank?: number; group?: string };
+
+export const action = (v: View) => (v.signal ? shown(v.call?.action ?? v.signal.action, v.qty > 0) : null);
+/** 팔 것, 살 것, 나머지 순 */
+export const order = (v: View) => ({ 매도: 0, 매수: 1, 보유: 2, 기다림: 3 })[action(v) ?? "기다림"];
+
+const points = (values: number[], w: number, h: number, pad: number) => {
+  const lo = Math.min(...values);
+  const span = Math.max(...values) - lo || 1;
+  return values.map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${(h - pad - ((v - lo) / span) * (h - pad * 2)).toFixed(1)}`).join(" ");
+};
+
+/** 목록의 작은 꺾은선: 최근 3개월. 오르면 빨강, 내리면 파랑. */
+function Spark({ values }: { values?: number[] }) {
+  if (!values || values.length < 2) return <span className="h-8 w-14 shrink-0" />;
+  const recent = values.slice(-13);
+  return (
+    <svg viewBox="0 0 56 32" className={`h-8 w-14 shrink-0 ${tone(recent[recent.length - 1] - recent[0])}`} aria-hidden="true">
+      <polyline points={points(recent, 56, 32, 3)} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function Chart({ values, market }: { values: number[]; market: string }) {
+  if (values.length < 2) return null;
+  const change = (values[values.length - 1] / values[0] - 1) * 100;
+  const line = points(values, 300, 90, 4);
+  return (
+    <figure>
+      <svg viewBox="0 0 300 90" preserveAspectRatio="none" role="img" aria-label={`최근 1년 주간 가격, ${signed(change, 1)}`} className={`h-28 w-full ${tone(change)}`}>
+        <polygon points={`0,90 ${line} 300,90`} fill="currentColor" opacity="0.08" />
+        <polyline points={line} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <figcaption className="num flex justify-between gap-3 text-xs text-muted">
+        <span>{values.length > 50 ? "1년" : `${values.length - 1}주`} <b className={tone(change)}>{signed(change, 1)}</b></span>
+        <span>저 {money(Math.min(...values), market)} · 고 {money(Math.max(...values), market)}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** 최근 한 달과 전 달. 이유 문장의 숫자를 나란히 보여준다. */
+function MonthTable({ month: m }: { month: Month }) {
+  return (
+    <table className="num mt-2 w-full text-right text-sm">
+      <thead className="text-xs text-muted">
+        <tr>
+          <th className="text-left font-medium">한 달 비교</th>
+          <th className="font-medium">전 달 {monthDay(m.prevFrom)}~{monthDay(m.prevTo)}</th>
+          <th className="font-medium">최근 {monthDay(m.from)}~{monthDay(m.to)}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr className="border-t border-ink/10">
+          <th className="py-1.5 text-left font-medium">주가</th>
+          <td className={tone(m.prevChange)}>{signed(m.prevChange, 1)}</td>
+          <td className={`font-bold ${tone(m.change)}`}>{signed(m.change, 1)}</td>
+        </tr>
+        <tr className="border-t border-ink/10">
+          <th className="py-1.5 text-left font-medium">거래량</th>
+          <td>1.00배</td>
+          <td className="font-bold">{m.vol.toFixed(2)}배</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+export function NewsList({ news }: { news: News[] }) {
+  if (!news.length) return <p className="py-2 text-sm text-muted">최근 3일 안에 찾은 뉴스가 없습니다.</p>;
+  return (
+    <ul className="divide-y divide-line">
+      {news.map((n) => (
+        <li key={n.link}>
+          <a href={n.link} target="_blank" rel="noreferrer" className="press block py-2.5 text-sm leading-6">
+            {n.tone !== 0 && <b className={n.tone > 0 ? "text-up" : "text-down"}>{n.tone > 0 ? "호재 " : "악재 "}</b>}
+            {n.title} <span className="num text-xs text-muted">{when(n.date)}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
+  const s = view.signal;
+  const t = view.trend;
+  const owned = view.qty > 0;
+  const act = action(view);
+  const price = view.price ?? s?.price ?? null;
+  const pnl = owned && view.costKrw > 0 ? (view.valueKrw / view.costKrw - 1) * 100 : null;
+  const [lazy, setLazy] = useState<{ news?: News[]; error?: string } | null>(null);
+  const news = view.newsAt ? (view.news ?? []) : lazy?.news;
+  const week = s?.weeks[s.weeks.length - 1];
+  const heavy = view.cautions?.some((c) => c.startsWith("중대한"));
+
+  return (
+    <details
+      id={`row-${view.symbol}`}
+      className="border-t border-line first:border-t-0"
+      onToggle={(e) => {
+        if (!e.currentTarget.open || view.newsAt || lazy) return;
+        setLazy({});
+        send(`/api/news?q=${encodeURIComponent(view.name)}`, undefined, "GET").then(setLazy, (err: Error) => setLazy({ error: err.message }));
+      }}
+    >
+      <summary className="flex min-h-[4.25rem] items-center gap-2.5 px-3.5 py-2.5">
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-[0.9375rem] font-semibold leading-5">
+            {view.rank != null && <span className="num mr-1.5 text-muted">{view.rank}</span>}
+            {view.name}
+          </span>
+          <span className="num block truncate text-xs text-muted">
+            {price == null ? (view.error ? "시세 조회 실패" : "분석 전") : money(price, view.market)}
+            {pnl != null ? <b className={`ml-1.5 ${tone(pnl)}`}>수익 {signed(pnl, 1)}</b> : s ? <span className={`ml-1.5 ${tone(s.day)}`}>{signed(s.day)}</span> : null}
+          </span>
+          {(t || heavy) && (
+            <span className={`block text-xs font-semibold ${heavy ? "text-ink" : t!.dir === "down" ? "text-down" : "text-up"}`}>
+              {heavy ? "⚠ 중대한 뉴스 확인" : `${t!.dir === "down" ? "하락장" : "상승장"} · ${t!.verdict}`}
+            </span>
+          )}
+        </span>
+        <Spark values={s?.spark} />
+        <span className="flex w-[5.25rem] shrink-0 flex-col items-end gap-1">
+          {s && act ? (
+            <>
+              <Timing action={act} />
+              <PhaseBar phase={s.phase} />
+            </>
+          ) : (
+            <span className="text-xs text-muted">분석 대기</span>
+          )}
+        </span>
+      </summary>
+
+      <div className="space-y-4 px-3.5 pb-5 pt-1">
+        {s && act && (
+          <div className="rounded-xl bg-soft px-3.5 py-3">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
+              현재 단계: {s.phase}
+              <Timing action={act} />
+            </p>
+            {view.call && (
+              <p className="mt-1 text-sm leading-6">
+                <b>이유:</b> {view.call.why}
+                {!owned && (view.call.action === "매도" || view.call.action === "보유") && " 갖고 있지 않으니 사지 않고 기다립니다."}
+              </p>
+            )}
+            {s.month && <MonthTable month={s.month} />}
+            {s.ai && s.math && (
+              <p className="mt-2 text-xs text-muted">
+                수학 계산 <b className="num">{s.math}</b> · AI 판단 <b className="num">{s.ai.phase}</b> · {s.ai.phase === s.math ? "일치" : "다름, AI를 따름"}
+              </p>
+            )}
+          </div>
+        )}
+        {view.error && <p role="alert" className="text-sm text-up">{view.error}. 잠시 뒤 새로고침해 주세요.</p>}
+        {price != null && (
+          <p className="num text-2xl font-bold">
+            {money(price, view.market)}
+            {s && <span className={`ml-2 text-sm ${tone(s.day)}`}>전일 대비 {signed(s.day)}</span>}
+          </p>
+        )}
+        {s && week && (
+          <>
+            {s.days && <WeekCompare days={s.days} />}
+            <Chart values={s.spark} market={view.market} />
+            <div>
+              <p className="text-sm leading-6">
+                <b>최근 1주({monthDay(week.w)} 주) 거래량은 평소의 <span className="num">{week.vol.toFixed(1)}</span>배</b>
+                <span className="block text-xs text-muted">평소 = 최근 1년 주간 거래량의 중앙값. {s.phase} 단계가 {s.weeksIn}주째입니다.</span>
+              </p>
+              <table className="num mt-2 w-full text-right text-sm">
+                <thead className="text-xs text-muted">
+                  <tr><th className="text-left font-medium">주</th><th className="font-medium">등락</th><th className="font-medium">거래량</th><th className="font-medium">오른/내린 날</th></tr>
+                </thead>
+                <tbody>
+                  {s.weeks.map((w) => (
+                    <tr key={w.w} className="border-t border-line">
+                      <td className="py-1.5 text-left">{monthDay(w.w)}</td>
+                      <td className={tone(w.change)}>{signed(w.change, 1)}</td>
+                      <td>{w.vol.toFixed(1)}배</td>
+                      <td>{w.up} / {w.down}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-sm text-muted">최근 10일: {s.urgent}</p>
+            </div>
+          </>
+        )}
+        {t && <p className="text-sm leading-6"><b>{t.since}부터 {t.dir === "down" ? "하락장" : "상승장"}: {t.verdict}</b></p>}
+        {!!view.cautions?.length && (
+          <div>
+            <h3 className="text-sm font-bold">함께 확인 <span className="font-normal text-muted">(타이밍은 바꾸지 않습니다)</span></h3>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6">{view.cautions.map((c) => <li key={c}>{c}</li>)}</ul>
+          </div>
+        )}
+        {owned && (
+          <dl className="num grid grid-cols-3 gap-x-3 text-sm">
+            <div><dt className="text-xs text-muted">수량</dt><dd className="font-semibold">{view.qty.toLocaleString("ko-KR", { maximumFractionDigits: 6 })}</dd></div>
+            <div><dt className="text-xs text-muted">매입 평균가</dt><dd className="font-semibold">{view.avgPrice ? money(view.avgPrice, view.market) : "-"}</dd></div>
+            <div><dt className="text-xs text-muted">평가금액</dt><dd className="font-semibold">{won(view.valueKrw)}</dd></div>
+          </dl>
+        )}
+        <div>
+          <h3 className="text-sm font-bold">최근 뉴스</h3>
+          {view.newsFailed && <p className="text-xs text-up">이번에는 뉴스를 못 불러와 직전 내용을 보여줍니다.</p>}
+          {news ? <NewsList news={news.slice(0, 3)} /> : <p role="status" className="py-2 text-sm text-muted">{lazy?.error ?? "뉴스를 불러오는 중"}</p>}
+        </div>
+        {onRemove && <button type="button" className="btn text-down" onClick={onRemove}>관심 종목에서 빼기</button>}
+      </div>
+    </details>
+  );
+}
+
+export function List({ views, empty, onRemove }: { views: View[]; empty: string; onRemove?: (v: View) => void }) {
+  return (
+    <div className="panel overflow-hidden">
+      {views.length === 0 && <p className="px-4 py-5 text-sm leading-6 text-muted">{empty}</p>}
+      {views.map((v) => <Row key={v.symbol} view={v} onRemove={onRemove && v.qty <= 0 ? () => onRemove(v) : undefined} />)}
+    </div>
+  );
+}

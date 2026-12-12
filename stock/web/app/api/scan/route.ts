@@ -3,7 +3,7 @@ import { runScan } from "@/lib/scan";
 
 export const maxDuration = 60;
 
-/** 화면의 "지금 분석" */
+/** 화면의 새로고침 버튼·당겨서 새로고침 */
 export async function POST(req: Request) {
   try {
     return NextResponse.json(await runScan(new URL(req.url).origin));

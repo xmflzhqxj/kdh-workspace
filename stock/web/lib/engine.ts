@@ -1,6 +1,6 @@
-import type { Action, Call, MarketEvent, Phase, Signal, WeekBar, WeekSummary } from "./types";
+import type { Action, Call, MarketEvent, Month, Phase, Signal, WeekBar, WeekSummary } from "./types";
 import type { Config } from "./strategy";
-import { kindOf } from "./universe";
+import { isCompany, kindOf } from "./universe";
 
 export interface Bar {
   date: string; // YYYYMMDD
@@ -15,6 +15,12 @@ const pct = (from: number, to: number) => (from ? ((to - from) / from) * 100 : 0
 export function monday(date: string) {
   const d = new Date(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+function friday(week: string) {
+  const d = new Date(`${week.slice(0, 4)}-${week.slice(4, 6)}-${week.slice(6, 8)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 4);
   return d.toISOString().slice(0, 10).replace(/-/g, "");
 }
 
@@ -81,11 +87,13 @@ export function classify(weeks: WeekBar[], c: Config) {
     // 1·2·3: 최근 4주 거래량이 평소(1년 중앙값)에 비해 조용한지, 느는지, 폭발했는지
     usual = median(vol.slice(Math.max(0, k - 51), k + 1).filter((v) => v > 0)) || 1;
     const r = vol.slice(k - 3, k + 1).map((v) => v / usual);
-    const early = avg(r.slice(0, 2));
-    const late = avg(r.slice(2));
+    const now = avg(r);
+    // 늘었다·줄었다는 전 달(그 전 4주)과 견줘서 본다
+    const mom = avg(vol.slice(k - 3, k + 1)) / (avg(vol.slice(k - 7, k - 3)) || 1);
     // 폭발한 주가 하나뿐이고 나머지가 평소 수준이면 3이 아니라 2로 본다 (쌓인 거래량만 인정)
     const burst = Math.max(...r) >= c.volBurst;
-    stageNow = burst && r.filter((x) => x >= c.volUp).length >= 2 ? 3 : burst || late >= c.volUp || (late >= early * c.volRising && late >= c.volLow) ? 2 : 1;
+    stageNow =
+      (burst && r.filter((x) => x >= c.volUp).length >= 2) || (mom >= c.volBurst && now >= c.volUp) ? 3 : burst || now >= c.volUp || (mom >= c.volRising && now >= c.volLow) ? 2 : 1;
     if (up !== wasUp || stageNow > stage) {
       const peak = r.indexOf(Math.max(...r));
       since = { week: weeks[k - 3 + peak].w, vol: r[peak] };
@@ -105,7 +113,17 @@ export function classify(weeks: WeekBar[], c: Config) {
   const recent: WeekSummary[] = weeks.slice(k - 3).map((w, i) => ({ w: w.w, change: pct(close[k - 4 + i], w.c), up: w.u, down: w.d, vol: w.v / usual }));
   const same = recent.filter((w) => (up ? w.change > 0 : w.change < 0)).length;
   const flow: Signal["flow"] = same >= 3 ? (up ? "up" : "down") : null;
-  return { phase, prevPhase, weeksIn, week: weeks[k].w, weeks: recent, flow, stageNow, since, action: actionFor(phase, weeksIn, c) };
+  const mean = (from: number) => avg(vol.slice(from, from + 4));
+  const month: Month = {
+    from: weeks[k - 3].w,
+    to: friday(weeks[k].w),
+    prevFrom: weeks[k - 7].w,
+    prevTo: friday(weeks[k - 4].w),
+    change: pct(close[k - 4], close[k]),
+    prevChange: pct(close[k - 8], close[k - 4]),
+    vol: mean(k - 3) / (mean(k - 7) || 1),
+  };
+  return { phase, prevPhase, weeksIn, week: weeks[k].w, weeks: recent, flow, stageNow, since, month, action: actionFor(phase, weeksIn, c) };
 }
 
 /** [LAW] 최근 10일 거래량 중 오른 날의 비중 */
@@ -125,7 +143,10 @@ export const countryOf = (name: string, market: string): "KR" | "US" | "JP" =>
   market === "JP" ? "JP" : market === "US" || /미국|S&P|나스닥|다우|필라델피아/.test(name) ? "US" : "KR";
 
 const NATION = { KR: "한국", US: "미국", JP: "일본", OTHER: "해외" } as const;
-const monthDay = (iso: string) => new Date(iso).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" });
+const monthDay = (iso: string) => {
+  const d = new Date(Date.parse(iso) + 9 * 3600e3);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+};
 
 export interface Facts {
   name: string;
@@ -133,28 +154,35 @@ export interface Facts {
   news: { title: string; tone: number }[];
 }
 
-function phaseWhy(s: Signal) {
+const md = (d: string) => `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))}`;
+const rate = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+
+/** 단계 이유 한 문장. 최근 한 달과 전 달의 가격·거래량을 먼저 말한다. */
+function phaseWhy(s: Signal, c: Config) {
   const flow = s.phase[0] === "A" ? "상승" : "하락";
-  const vol = (s.weeks[s.weeks.length - 1]?.vol ?? 1).toFixed(1);
   const level = Number(s.phase[1]);
   const tail = {
     A1: s.action === "매수" ? "매수타이밍입니다" : "한 주 더 확인한 뒤 들어갑니다",
     A2: "갖고 있으면 그대로 둡니다",
-    A3: "과열이라 매도타이밍입니다",
+    A3: "상승 중 거래량이 폭발한 국면이라 매도타이밍입니다",
     B1: "매도타이밍입니다",
     B2: "현금을 들고 기다립니다",
-    B3: "던지는 사람이 몰린 때라 매수타이밍입니다",
+    B3: "하락 중 거래량이 폭발한 국면이라 매수타이밍입니다",
   }[s.phase];
-  if (level === 1) return `최근 한 달이 ${flow} 흐름이고 거래량이 적어(지난주 평소의 ${vol}배) ${tail}.`;
+  const m = s.month;
+  const head = m ? `최근 한 달(${md(m.from)}~${md(m.to)}) 주가 ${rate(m.change)}(전 달 ${rate(m.prevChange)}), 거래량 전 달의 ${m.vol.toFixed(2)}배` : "최근 한 달";
+  if (level === 1) {
+    const volume = !m ? "거래량이 적은" : m.vol >= c.volRising ? "로 늘었지만 평소보다 적은" : m.vol <= 1 / c.volRising ? "로 줄어든" : "로 늘지 않은";
+    return `${head}${m ? "" : "이 "}${volume} ${flow} 흐름이라 ${tail}.`;
+  }
   // 숫자는 내려오지 않으므로, 지금이 아니라 그 숫자가 된 주를 근거로 말한다
-  const at = `${Number(s.since.week.slice(4, 6))}/${Number(s.since.week.slice(6, 8))} 주`;
   const rose = s.since.vol >= 1.2 ? `거래량이 평소의 ${s.since.vol.toFixed(1)}배로 ${level === 3 ? "폭발한" : "늘어난"}` : "거래량이 다시 늘기 시작한";
-  return `${at}에 ${rose} 뒤 ${flow} 흐름이 이어져 ${tail}.`;
+  return `${head}이며, ${md(s.since.week)} 주에 ${rose} 뒤 ${flow} 흐름이 이어져 ${tail}.`;
 }
 
 /** 그 회사의 중대한 문제. ETF 의 뉴스는 시장 전체 검색이라 남의 회사 일이 섞이므로 보지 않는다. */
 export function severeNews(item: Facts, c: Config) {
-  if (kindOf(item.name) === "etf") return undefined;
+  if (kindOf(item.name) === "etf" && !isCompany(item.name)) return undefined;
   const key = item.name.replace(/\(.*?\)|\s[A-C]$/g, "").replace(/\s/g, "");
   const hits = item.news.filter((n) => n.title.replace(/\s/g, "").includes(key) && c.severeWords.some((w) => n.title.includes(w)));
   return hits.length >= 2 ? hits[0] : undefined;
@@ -201,5 +229,8 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
       : make("기다림", "X-BAD-HOLD", "단계(B1)는 매도지만 악재에도 내리지 않아 팔지 않고 기다립니다.");
   }
 
-  return make(s.action, `C-${s.phase}`, phaseWhy(s));
+  if (s.ai && s.math && s.ai.phase !== s.math) {
+    return make(s.action, `AI-${s.phase}`, `${s.ai.reason} (수학 계산 ${s.math}와 달라 AI 판단 ${s.phase}를 따릅니다)`);
+  }
+  return make(s.action, `C-${s.phase}`, phaseWhy(s, c));
 }
