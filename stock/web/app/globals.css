@@ -31,8 +31,7 @@
   summary { list-style: none; cursor: pointer; }
   summary::-webkit-details-marker { display: none; }
   /* 잠금 화면으로 넘어가는 동안 내용을 보이지 않는다 */
-  html.locked body { visibility: hidden; }
-  body { overscroll-behavior-y: contain; }
+    body { overscroll-behavior-y: contain; }
 
   /* 누름 표시: 가계부(money/moneybook)와 같다. 손가락이 닿는 즉시 회색으로 눌리고, 떼면 서서히 걷힌다 */
   button, summary, [role="tab"], a.press { position: relative; }

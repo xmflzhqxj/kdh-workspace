@@ -18,10 +18,3 @@ export async function POST(req: Request) {
   res.cookies.set(COOKIE, sessionValue(record), cookieOptions);
   return res;
 }
-
-/** 잠글 때: 이 기기의 로그인을 지운다 */
-export async function DELETE() {
-  const res = NextResponse.json({ ok: true });
-  res.cookies.delete(COOKIE);
-  return res;
-}

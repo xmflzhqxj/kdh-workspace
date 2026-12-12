@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
-import { useTransition, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { KB_UNUSED, KB_USED } from "@/lib/kbapi";
+import type { Usage } from "@/lib/ai";
 import type { Alert, Snapshot, Trade } from "@/lib/types";
 import { ChevronLeft, Spinner } from "../icons";
 import { money, PhaseBar, registerFace, send, signed, subscribePush, tone, useTask, when, won } from "../shared";
@@ -15,11 +16,16 @@ interface Props {
   calls: { date: string; n: number } | null;
   passkeyCount: number;
   ai: boolean;
+  usage: Usage | null;
 }
 
 const NATION = { KR: "한국", US: "미국", JP: "일본", OTHER: "해외" } as const;
 const TYPE = { cut: "금리 인하", hike: "금리 인상", major: "중대 변수" } as const;
 const wide = "btn flex min-h-12 w-full items-center justify-center gap-2";
+
+function BackIcon() {
+  return useLinkStatus().pending ? <Spinner /> : <ChevronLeft />;
+}
 
 function Card({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
   return (
@@ -61,18 +67,17 @@ function Trades({ trades }: { trades: Trade[] }) {
   );
 }
 
-export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyCount, ai }: Props) {
+export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyCount, ai, usage }: Props) {
   const router = useRouter();
   const task = useTask();
-  const [leaving, startLeaving] = useTransition();
   const { busy, run, message } = task;
 
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16">
       <header className="sticky top-0 z-10 -mx-4 flex items-center gap-1 bg-canvas px-2 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <button type="button" aria-label="뒤로" onClick={() => startLeaving(() => router.push("/"))} className="flex h-11 w-11 items-center justify-center rounded-full">
-          {leaving ? <Spinner /> : <ChevronLeft />}
-        </button>
+        <Link href="/" prefetch aria-label="뒤로" className="press relative flex h-11 w-11 items-center justify-center rounded-full">
+          <BackIcon />
+        </Link>
         <h1 className="text-lg font-bold">설정</h1>
       </header>
 
@@ -81,7 +86,7 @@ export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyC
           <p role="status" className="flex items-center gap-2 rounded-xl bg-card px-4 py-3 text-sm font-medium shadow-card">{busy && <Spinner />}{message}</p>
         )}
 
-        <Card title="로그인과 알림" desc="앱을 끝냈다가 다시 열거나 1시간 넘게 뒤에 두면 Face ID로 확인합니다. 5번 실패하면 비밀번호를 받습니다.">
+        <Card title="로그인과 알림" desc="로그인은 1년에 한 번입니다. Face ID를 5번 실패하면 비밀번호를 받습니다.">
           <button className={`${wide} !bg-primary text-white`} disabled={busy} onClick={() => run(async () => { const r = await registerFace(); router.refresh(); return r; })}>
             Face ID 등록{passkeyCount ? ` (${passkeyCount}개 됨)` : ""}
           </button>
@@ -156,6 +161,7 @@ export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyC
           <p className="text-sm leading-6">
             {ai ? <b>켜져 있습니다.</b> : <><b>꺼져 있습니다.</b> Gemini API 키를 넣으면 켜집니다. 지금은 수학 계산만 씁니다.</>}
           </p>
+          {usage && <p className="num text-xs leading-5 text-muted">{usage.date} 사용 {usage.n}번{usage.model ? ` · ${usage.model}` : ""}. 앱은 하루 100번에서 멈춥니다. 무료 한도는 하루 500번입니다.</p>}
           {snapshot?.opinion && <p className="whitespace-pre-line text-sm leading-6"><b>AI 의견</b> {snapshot.opinion}</p>}
         </Card>
 

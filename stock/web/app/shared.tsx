@@ -65,5 +65,5 @@ export async function registerFace() {
     throw e;
   }
   localStorage.removeItem("faceFails");
-  return "Face ID를 등록했습니다. 다음부터 앱을 열면 Face ID로 확인합니다.";
+  return "Face ID를 등록했습니다. 로그인할 때 Face ID로 확인합니다.";
 }

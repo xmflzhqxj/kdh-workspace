@@ -30,7 +30,6 @@ export default function LoginBox({ hasKey, error }: { hasKey: boolean; error?: s
       const res = await fetch("/api/passkey/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(answer) });
       if (!res.ok) throw new Error((await res.json()).error);
       localStorage.removeItem("faceFails");
-      sessionStorage.setItem("unlocked", "1");
       location.replace("/");
       return;
     } catch (e) {
@@ -49,14 +48,9 @@ export default function LoginBox({ hasKey, error }: { hasKey: boolean; error?: s
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    sessionStorage.removeItem("unlocked");
-    sessionStorage.removeItem("hiddenAt");
     setCount(fails());
     if (fails() >= LIMIT) setMode("password");
-    // 잠긴 동안에는 이전 로그인을 지운 뒤에 Face ID 를 띄운다
-    fetch("/api/login", { method: "DELETE" }).then(() => {
-      if (hasKey && !error && fails() < LIMIT && document.visibilityState === "visible") face(true);
-    });
+    if (hasKey && !error && fails() < LIMIT && document.visibilityState === "visible") face(true);
   }, []);
 
   return (
@@ -73,7 +67,7 @@ export default function LoginBox({ hasKey, error }: { hasKey: boolean; error?: s
           </button>
         </>
       ) : (
-        <form method="post" action="/api/login" className="flex flex-col gap-3" onSubmit={() => { sessionStorage.setItem("unlocked", "1"); setBusy(true); }}>
+        <form method="post" action="/api/login" className="flex flex-col gap-3" onSubmit={() => setBusy(true)}>
           <input type="text" name="username" autoComplete="username" value="주식 알리미" readOnly hidden />
           <label className="text-sm text-muted" htmlFor="password">비밀번호</label>
           <input className="field" id="password" name="password" type="password" autoComplete="current-password" autoFocus required />

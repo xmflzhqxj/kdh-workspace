@@ -71,7 +71,7 @@ export function classify(weeks: WeekBar[], c: Config) {
   let weeksIn = 0;
   let usual = 1;
   let stageNow: 1 | 2 | 3 = 1;
-  let since = { week: weeks[0].w, vol: 1 };
+  let since: Signal["since"] = { week: weeks[0].w, vol: 1 };
   let stage = 1; // 한 방향 안에서는 지침의 순서대로 1→2→3 으로만 간다
 
   for (let k = 8; k < weeks.length; k++) {
@@ -92,11 +92,18 @@ export function classify(weeks: WeekBar[], c: Config) {
     const mom = avg(vol.slice(k - 3, k + 1)) / (avg(vol.slice(k - 7, k - 3)) || 1);
     // 폭발한 주가 하나뿐이고 나머지가 평소 수준이면 3이 아니라 2로 본다 (쌓인 거래량만 인정)
     const burst = Math.max(...r) >= c.volBurst;
-    stageNow =
-      (burst && r.filter((x) => x >= c.volUp).length >= 2) || (mom >= c.volBurst && now >= c.volUp) ? 3 : burst || now >= c.volUp || (mom >= c.volRising && now >= c.volLow) ? 2 : 1;
+    // 어떤 조건으로 올랐는지와 그 숫자를 남긴다. 이유 문장은 그 숫자를 그대로 말한다
+    const burst3 = burst && r.filter((x) => x >= c.volUp).length >= 2;
+    const mom3 = mom >= c.volBurst && now >= c.volUp;
+    stageNow = burst3 || mom3 ? 3 : burst || now >= c.volUp || (mom >= c.volRising && now >= c.volLow) ? 2 : 1;
     if (up !== wasUp || stageNow > stage) {
       const peak = r.indexOf(Math.max(...r));
-      since = { week: weeks[k - 3 + peak].w, vol: r[peak] };
+      since =
+        burst3 || (burst && !mom3)
+          ? { week: weeks[k - 3 + peak].w, vol: r[peak], by: "burst" }
+          : mom3 || now < c.volUp
+            ? { week: weeks[k].w, vol: mom, by: "mom" }
+            : { week: weeks[k].w, vol: now, by: "level" };
     }
     stage = up === wasUp ? Math.max(stage, stageNow) : stageNow;
 
@@ -171,13 +178,25 @@ function phaseWhy(s: Signal, c: Config) {
   }[s.phase];
   const m = s.month;
   const head = m ? `최근 한 달(${md(m.from)}~${md(m.to)}) 주가 ${rate(m.change)}(전 달 ${rate(m.prevChange)}), 거래량 전 달의 ${m.vol.toFixed(2)}배` : "최근 한 달";
+  // 방향은 셋 중 둘이 바뀔 때만 바꾸므로 이번 한 달 가격과 다를 수 있다
+  const against = !!m && (s.phase[0] === "A" ? m.change < 0 : m.change > 0);
+  const still = against ? `이번 달은 ${m.change < 0 ? "내렸지만" : "올랐지만"} 아직 ${flow} 흐름으로 보아` : "";
   if (level === 1) {
     const volume = !m ? "거래량이 적은" : m.vol >= c.volRising ? "로 늘었지만 평소보다 적은" : m.vol <= 1 / c.volRising ? "로 줄어든" : "로 늘지 않은";
+    if (still) return `${head}. ${still} ${tail}.`;
     return `${head}${m ? "" : "이 "}${volume} ${flow} 흐름이라 ${tail}.`;
   }
   // 숫자는 내려오지 않으므로, 지금이 아니라 그 숫자가 된 주를 근거로 말한다
-  const rose = s.since.vol >= 1.2 ? `거래량이 평소의 ${s.since.vol.toFixed(1)}배로 ${level === 3 ? "폭발한" : "늘어난"}` : "거래량이 다시 늘기 시작한";
-  return `${head}이며, ${md(s.since.week)} 주에 ${rose} 뒤 ${flow} 흐름이 이어져 ${tail}.`;
+  const { by, vol, week } = s.since;
+  const x = vol.toFixed(by === "mom" ? 2 : 1);
+  const rose = level === 3 ? "폭발한" : "늘어난";
+  const cause =
+    by === "mom"
+      ? `${md(week)} 주까지 4주 거래량이 그 전 4주의 ${x}배로 ${rose}`
+      : by === "level"
+        ? `${md(week)} 주까지 4주 거래량이 평소의 ${x}배로 ${rose}`
+        : `${md(week)} 주에 거래량이 평소의 ${x}배로 ${rose}`;
+  return `${head}이며, ${cause} 뒤 ${still ? `${still} ` : `${flow} 흐름이 이어져 `}${tail}.`;
 }
 
 /** 그 회사의 중대한 문제. ETF 의 뉴스는 시장 전체 검색이라 남의 회사 일이 섞이므로 보지 않는다. */
@@ -230,7 +249,7 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
   }
 
   if (s.ai && s.math && s.ai.phase !== s.math) {
-    return make(s.action, `AI-${s.phase}`, `${s.ai.reason} (수학 계산 ${s.math}와 달라 AI 판단 ${s.phase}를 따릅니다)`);
+    return make(s.action, `AI-${s.phase}`, `${s.ai.reason} (수학 계산 ${s.math}, AI 판단 ${s.phase}: AI 판단을 따릅니다)`);
   }
   return make(s.action, `C-${s.phase}`, phaseWhy(s, c));
 }

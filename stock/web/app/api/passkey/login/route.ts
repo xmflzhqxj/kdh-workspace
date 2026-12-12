@@ -6,7 +6,9 @@ import { db } from "@/lib/db";
 import { CHALLENGE, openChallenge, passkeys, relyingParty, sealChallenge } from "@/lib/passkey";
 
 export async function GET(req: Request) {
-  const options = await generateAuthenticationOptions({ rpID: relyingParty(req).rpID, userVerification: "required" });
+  // 등록해 둔 이 기기의 패스키만 찾게 한다
+  const allowCredentials = (await passkeys()).map((k) => ({ id: k.id, transports: k.transports }));
+  const options = await generateAuthenticationOptions({ rpID: relyingParty(req).rpID, userVerification: "required", allowCredentials });
   const res = NextResponse.json(options);
   res.cookies.set(sealChallenge(options.challenge));
   return res;

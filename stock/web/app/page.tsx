@@ -1,35 +1,24 @@
 import { db } from "@/lib/db";
 import { daysLeft } from "@/lib/expiry";
-import { kbSession } from "@/lib/kb";
 import { passkeys } from "@/lib/passkey";
 import { loadStrategy } from "@/lib/strategy";
 import type { Position, Snapshot, Watch } from "@/lib/types";
 import Dashboard from "./Dashboard";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
 
-/** 화면을 열 때마다 KB 잔고를 새로 읽는다. 실패하면 마지막 값을 보여준다. */
-async function livePositions() {
-  try {
-    const kb = await kbSession();
-    const positions = await kb.positions();
-    await kb.saveCount();
-    return { positions, live: new Date().toISOString() };
-  } catch (e) {
-    return { positions: ((await db.get<Position[]>("positions")) ?? []).filter((p) => p.market !== "FUND"), live: null, error: (e as Error).message };
-  }
-}
-
+/** 저장해 둔 값으로 바로 그린다. KB 잔고는 화면이 뜬 뒤에 새로 읽는다 (api/positions). */
 export default async function Page() {
-  const account = await livePositions();
-  const [snapshot, watch, top, expiry, keys] = await Promise.all([
+  const [live, saved, snapshot, watch, top, expiry, keys] = await Promise.all([
+    db.get<{ positions: Position[]; at: string }>("live"),
+    db.get<Position[]>("positions"),
     db.get<Snapshot>("snapshot"),
     db.get<Watch[]>("watch"),
     db.get<{ list: Watch[] }>("top10"),
     daysLeft(),
     passkeys(),
   ]);
+  const account = { positions: (live?.positions ?? saved ?? []).filter((p) => p.market !== "FUND"), live: live?.at ?? null };
   const { oilMovePct: oil, rateMovePoint: rate } = loadStrategy().config;
   return <Dashboard account={account} snapshot={snapshot} watch={watch ?? []} top={top?.list ?? []} expiry={expiry} passkeyCount={keys.length} thresholds={{ oil, rate }} />;
 }

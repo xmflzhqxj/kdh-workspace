@@ -68,7 +68,7 @@ function MonthTable({ month: m }: { month: Month }) {
         </tr>
         <tr className="border-t border-ink/10">
           <th className="py-1.5 text-left font-medium">거래량</th>
-          <td>1.00배</td>
+          <td className="text-muted">기준</td>
           <td className="font-bold">{m.vol.toFixed(2)}배</td>
         </tr>
       </tbody>

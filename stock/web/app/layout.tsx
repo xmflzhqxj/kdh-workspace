@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Guard, LOCK_SCRIPT } from "./Guard";
+import { Guard } from "./Guard";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,9 +13,8 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ko" suppressHydrationWarning>
+    <html lang="ko">
       <head>
-        <script dangerouslySetInnerHTML={{ __html: LOCK_SCRIPT }} />
         <link
           rel="stylesheet"
           href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"

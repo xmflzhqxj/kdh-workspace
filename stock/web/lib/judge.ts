@@ -1,8 +1,9 @@
 /**
- * AI 교차 판단 (무료 Gemini). 수학 계산(engine.classify)과 따로, 같은 차트 수치와 지침 표를 AI 에게 주고 단계를 묻는다.
+ * AI 교차 판단 (무료 Gemini). 수학 계산(engine.classify)과 따로, 같은 차트에서 뽑은 지표와 지침 표를 AI 에게 주고 단계를 묻는다.
  * 같으면 그대로, 다르면 AI 판단을 쓴다. 키(GEMINI_API_KEY)가 없거나 실패하면 수학 계산만 쓴다.
- * 보내는 것: 종목 이름, Yahoo 주간 종가와 거래량 배수. KB 에서 받은 값(잔고·시세)은 보내지 않는다.
+ * 보내는 것: 종목 이름, Yahoo 주간 시세에서 계산한 비율. KB 에서 받은 값(잔고·시세)은 보내지 않는다.
  */
+import { generate } from "./ai";
 import { db } from "./db";
 import { actionFor, completeWeeks } from "./engine";
 import type { Config } from "./strategy";
@@ -23,7 +24,7 @@ export interface Target {
 }
 
 const PHASES = ["A1", "A2", "A3", "B1", "B2", "B3"];
-const BATCH = 8; // 한 번의 분석에서 새로 묻는 종목 수 (무료 한도)
+const BATCH = 12; // 한 번 물을 때 종목 수. 45종목이면 주에 4번
 
 const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 1;
 
@@ -35,45 +36,50 @@ export function guideFor(strategy: string) {
   return `${strategy.slice(from, to)}\n${rules.join("\n")}`;
 }
 
-/** AI 에게 줄 수치: 최근 26주의 [주 시작일, 종가, 평소 대비 거래량 배수] */
+const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / (a.length || 1);
+const day = (w: string) => Date.parse(`${w.slice(0, 4)}-${w.slice(4, 6)}-${w.slice(6, 8)}`);
+const weeksBetween = (a: string, b: string) => Math.round((day(b) - day(a)) / (7 * 86400e3));
+const r2 = (x: number) => Math.round(x * 100) / 100;
+
+/** AI 에게 줄 지표: 4주씩 세 구간의 가격·거래량과 긴 흐름. 원자료를 그대로 주면 답이 흔들린다 */
 export function facts(weeks: WeekBar[]) {
+  const n = weeks.length;
   const usual = median(weeks.slice(-52).map((w) => w.v).filter((v) => v > 0)) || 1;
-  return weeks.slice(-26).map((w) => [w.w, Math.round(w.c * 100) / 100, Math.round((w.v / usual) * 100) / 100]);
+  const part = (end: number) => {
+    const s = weeks.slice(end - 4, end);
+    return {
+      가격변화pct: r2((s[3].c / weeks[end - 5].c - 1) * 100),
+      거래량_평소대비: r2(avg(s.map((w) => w.v)) / usual),
+      가장많은주_평소대비: r2(Math.max(...s.map((w) => w.v)) / usual),
+    };
+  };
+  const [now, before, earlier] = [part(n), part(n - 4), part(n - 8)];
+  return {
+    최근4주: now,
+    그전4주: before,
+    그앞4주: earlier,
+    최근4주_거래량_그전대비: r2(now.거래량_평소대비 / (before.거래량_평소대비 || 1)),
+    가격_26주변화pct: r2((weeks[n - 1].c / weeks[Math.max(0, n - 27)].c - 1) * 100),
+    가격_52주최고대비pct: r2((weeks[n - 1].c / Math.max(...weeks.slice(-52).map((w) => w.c)) - 1) * 100),
+  };
 }
 
-export async function ask(guide: string, list: { symbol: string; name: string; weeks: unknown }[]) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key || !list.length) return [];
-  const prompt = `너는 아래 투자 지침의 단계 표로 주식의 단계를 판정한다. 주어진 수치만 쓰고, 뉴스·기억·추측을 보태지 마라.
-weeks 는 [주 시작일(YYYYMMDD), 주말 종가, 평소(1년 중앙값) 대비 거래량 배수] 이고 오래된 것부터다.
-최근 4주를 그 전 4주와 견주고 긴 흐름을 함께 보아, 종목마다 A1·A2·A3·B1·B2·B3 중 하나를 고른다.
-reason 은 근거 수치(날짜, 등락, 거래량 배수)를 넣은 한국어 한 문장이다. 주식 소유자 수처럼 수치에 없는 것은 말하지 마라.
+export async function ask(guide: string, list: object[]) {
+  if (!list.length) return [];
+  const prompt = `너는 아래 투자 지침의 단계 표로 주식의 단계를 판정한다. 주어진 지표만 쓰고 뉴스·기억·추측을 보태지 마라.
+판정 순서: 1) 최근 4주·그 전 4주·26주 가격으로 방향을 정한다. 오름 흐름이면 A, 내림 흐름이면 B.
+2) 거래량으로 단계를 정한다. 평소보다 적으면 1단계(A1, B1), 늘어나는 중이면 2단계(A2, B2), 폭발(평소나 그 전 4주의 2배 안팎 이상)하면 3단계(A3, B3).
+reason 은 지표의 수치를 넣은 한국어 한 문장이다. 소유자 수처럼 지표에 없는 것은 말하지 마라.
+답은 JSON 배열 [{"symbol":"","phase":"","reason":""}] 만 출력한다.
 
 [지침]
 ${guide}
 
-[수치]
+[지표]
 ${JSON.stringify(list)}`;
+  const text = await generate(prompt, { responseMimeType: "application/json" });
   try {
-    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "ARRAY",
-            items: { type: "OBJECT", properties: { symbol: { type: "STRING" }, phase: { type: "STRING", enum: PHASES }, reason: { type: "STRING" } }, required: ["symbol", "phase", "reason"] },
-          },
-        },
-      }),
-      signal: AbortSignal.timeout(25000),
-    });
-    const text = (await res.json())?.candidates?.[0]?.content?.parts?.[0]?.text;
-    const out = JSON.parse(text) as { symbol: string; phase: Phase; reason: string }[];
+    const out = JSON.parse(text ?? "[]") as { symbol: string; phase: Phase; reason: string }[];
     return out.filter((r) => PHASES.includes(r.phase) && r.reason);
   } catch {
     return [];
@@ -90,22 +96,42 @@ export function apply(signal: Signal, ai: AiCall | undefined, c: Config): Signal
   return { ...signal, math, phase, ai: mine && { phase: mine.phase, reason: mine.reason }, action: actionFor(phase, weeksIn, c) };
 }
 
-/** 이번 주 판단이 없는 종목을 모아 묻고(보유 종목부터), 모두에 적용한다. */
+/**
+ * 이번 주 판단이 없는 종목을 모두 묻고(보유 종목부터) 적용한다. 나눠서 다음 분석에 물으면 그 사이 수학 판단으로 돌아가 알림이 뒤집힌다.
+ * first: AI 판단이 처음 붙은 종목. pending: 지난주 판단은 있는데 이번 주 것을 아직 못 받은 종목(알림을 미룬다).
+ */
 export async function crossCheck(items: Target[], strategy: string, c: Config, owned: (i: Target) => boolean) {
+  const first = new Set<string>();
+  const pending = new Set<string>();
   const cache = (await db.get<Record<string, AiCall>>("ai")) ?? {};
   if (process.env.GEMINI_API_KEY) {
-    const wanted = items.filter((i) => cache[i.symbol]?.week !== i.signal.week).sort((a, b) => Number(owned(b)) - Number(owned(a))).slice(0, BATCH);
-    const list = [];
-    for (const i of wanted) {
-      const stored = await db.get<{ weeks: WeekBar[] }>(`hist:${i.symbol}`);
-      if (stored) list.push({ symbol: i.symbol, name: i.name, weeks: facts(completeWeeks(stored.weeks, i.market)) });
+    const wanted = items.filter((i) => cache[i.symbol]?.week !== i.signal.week).sort((a, b) => Number(owned(b)) - Number(owned(a)));
+    let added = false;
+    for (let at = 0; at < wanted.length; at += BATCH) {
+      const batch = wanted.slice(at, at + BATCH);
+      const list: object[] = [];
+      for (const i of batch) {
+        const stored = await db.get<{ weeks: WeekBar[] }>(`hist:${i.symbol}`);
+        const weeks = stored ? completeWeeks(stored.weeks, i.market) : [];
+        if (weeks.length >= 14) list.push({ symbol: i.symbol, name: i.name, ...facts(weeks) });
+      }
+      if (!list.length) continue;
+      const answers = await ask(guideFor(strategy), list);
+      if (!answers.length) break; // 한도나 오류. 다음 분석 때 다시
+      for (const a of answers) {
+        const item = batch.find((i) => i.symbol === a.symbol);
+        if (!item) continue;
+        if (!cache[a.symbol]) first.add(a.symbol);
+        cache[a.symbol] = { week: item.signal.week, phase: a.phase, reason: a.reason.slice(0, 200), before: cache[a.symbol]?.phase };
+        added = true;
+      }
     }
-    const answers = await ask(guideFor(strategy), list);
-    for (const a of answers) {
-      const item = wanted.find((i) => i.symbol === a.symbol);
-      if (item) cache[a.symbol] = { week: item.signal.week, phase: a.phase, reason: a.reason.slice(0, 200), before: cache[a.symbol]?.phase };
+    if (added) await db.set("ai", cache);
+    for (const i of items) {
+      const last = cache[i.symbol]?.week;
+      if (last && last !== i.signal.week && weeksBetween(last, i.signal.week) === 1) pending.add(i.symbol);
     }
-    if (answers.length) await db.set("ai", cache);
   }
   for (const i of items) i.signal = apply(i.signal, cache[i.symbol], c);
+  return { first, pending };
 }

@@ -1,7 +1,8 @@
 "use client";
 
+import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MarketEvent, Position, Snapshot, Watch } from "@/lib/types";
 import { kindOf } from "@/lib/universe";
 import { RotateCw, Settings as Gear, Spinner } from "./icons";
@@ -42,7 +43,7 @@ function FaceCard({ onDone }: { onDone: () => void }) {
   return (
     <section className="panel mt-3 p-4" aria-label="Face ID 켜기">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm leading-5"><b>Face ID로 들어가기</b><span className="block text-xs text-muted">등록하면 앱을 열 때 Face ID로 확인합니다.</span></p>
+        <p className="text-sm leading-5"><b>Face ID로 들어가기</b><span className="block text-xs text-muted">등록하면 로그인할 때 Face ID로 확인합니다.</span></p>
         <button className="btn flex shrink-0 items-center gap-2 !bg-primary text-white" disabled={busy} onClick={() => run(async () => { const r = await registerFace(); onDone(); return r; })}>{busy && <Spinner />}Face ID 켜기</button>
       </div>
       {message && <p role="status" className="mt-2 text-sm text-muted">{message}</p>}
@@ -97,7 +98,12 @@ function AddWatch({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** 타이밍에 영향을 주는 세계 이슈를 한 문장씩 */
+/** 화면을 옮기는 동안에만 도는 아이콘 */
+function GearIcon() {
+  return useLinkStatus().pending ? <Spinner /> : <Gear />;
+}
+
+/** 세계 이슈를 사실만 한 문장씩 */
 function WorldIssues({ events, snapshot, thresholds }: { events: MarketEvent[]; snapshot: Snapshot | null; thresholds: Thresholds }) {
   const lines: { key: string; text: string; link?: string }[] = events.map((e) => {
     const nation = NATION[e.country];
@@ -106,19 +112,19 @@ function WorldIssues({ events, snapshot, thresholds }: { events: MarketEvent[]; 
         ? `${nation}에 중대한 변수가 생겨 ${nation} 주식은 매도타이밍입니다`
         : e.type === "cut"
           ? `${nation}이 금리를 내려 ${e.country === "US" ? "미국·한국" : nation} 주식은 매수타이밍입니다`
-          : `${nation}이 금리를 올려 주식에는 부담입니다 (타이밍은 그대로)`;
+          : `${nation}이 금리를 올려 주식에는 부담입니다`;
     return { key: `${e.type}:${e.country}`, text: `${text} · ${day(e.since)}부터`, link: e.link };
   });
   const oil = snapshot?.oil;
-  if (oil && Math.abs(oil.change) >= thresholds.oil) lines.push({ key: "oil", text: `국제 유가가 4주 동안 ${signed(oil.change, 1)} 움직였습니다 (함께 확인)` });
+  if (oil && Math.abs(oil.change) >= thresholds.oil) lines.push({ key: "oil", text: `국제 유가가 4주 동안 ${signed(oil.change, 1)} 움직였습니다` });
   const rate = snapshot?.rate;
-  if (rate && Math.abs(rate.change) >= thresholds.rate) lines.push({ key: "rate", text: `미국 10년물 금리가 3개월 동안 ${Math.abs(rate.change).toFixed(2)}%p ${rate.change > 0 ? "올랐습니다" : "내렸습니다"} (함께 확인)` });
+  if (rate && Math.abs(rate.change) >= thresholds.rate) lines.push({ key: "rate", text: `미국 10년물 금리가 3개월 동안 ${Math.abs(rate.change).toFixed(2)}%p ${rate.change > 0 ? "올랐습니다" : "내렸습니다"}` });
 
   return (
     <section className="panel mt-3 px-4 py-3" aria-labelledby="world">
-      <h2 id="world" className="text-sm font-bold">타이밍에 세계 이슈</h2>
+      <h2 id="world" className="text-sm font-bold">세계 이슈</h2>
       {lines.length === 0 ? (
-        <p className="mt-1 text-sm leading-6 text-muted">지금 타이밍에 영향을 주는 세계 이슈는 없습니다.</p>
+        <p className="mt-1 text-sm leading-6 text-muted">지금은 알려드릴 세계 이슈가 없습니다.</p>
       ) : (
         <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6">
           {lines.map((l) => (
@@ -130,15 +136,37 @@ function WorldIssues({ events, snapshot, thresholds }: { events: MarketEvent[]; 
   );
 }
 
-export default function Dashboard({ account, snapshot, watch, top, expiry, passkeyCount, thresholds }: Props) {
+export default function Dashboard({ account: saved, snapshot, watch, top, expiry, passkeyCount, thresholds }: Props) {
   const router = useRouter();
   const task = useTask();
   const [tab, setTab] = useState(0);
   const [group, setGroup] = useState("");
-  const [opening, startOpening] = useTransition();
-  const reload = () => router.refresh();
+  const reload = useCallback(() => router.refresh(), [router]);
 
-  // 새로고침: 정보를 새로 가져온 뒤(분석), 앱 코드까지 다시 불러온다
+  // 화면은 저장해 둔 값으로 먼저 뜨고, KB 잔고를 새로 읽어 바꾼다
+  const [account, setAccount] = useState<Props["account"]>(saved);
+  const loadPositions = useCallback(async () => {
+    try {
+      setAccount(await send("/api/positions"));
+    } catch (e) {
+      setAccount((a) => ({ ...a, live: null, error: (e as Error).message }));
+    }
+  }, []);
+
+  // 분석 시각이나 빌드가 달라졌는지만 가볍게 묻는다
+  const [stale, setStale] = useState("");
+  const seen = useRef(snapshot?.scannedAt);
+  seen.current = snapshot?.scannedAt;
+  const check = useCallback(async () => {
+    const json = await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    // 빌드 시각(ISO)이라 글자 비교로 앞뒤를 알 수 있다
+    const newer = !!json?.build && json.build > process.env.NEXT_PUBLIC_BUILD!;
+    if (newer) setStale(json.build);
+    if (json?.scannedAt && seen.current && json.scannedAt > seen.current) router.refresh();
+    return newer;
+  }, [router]);
+
+  // 새로고침: 새 버전이면 앱을 다시 불러온다. 아니면 잔고를 먼저 바꾸고, 분석은 화면을 쓰는 동안 뒤에서 한다
   const [refreshing, setRefreshing] = useState(false);
   const busy = useRef(false);
   const [scanError, setScanError] = useState("");
@@ -146,21 +174,32 @@ export default function Dashboard({ account, snapshot, watch, top, expiry, passk
     if (busy.current) return;
     busy.current = true;
     setRefreshing(true);
+    setScanError("");
+    if (await check()) {
+      sessionStorage.setItem("scanAfter", "1");
+      return location.reload();
+    }
     const from = performance.now();
+    const positions = loadPositions();
     try {
       await send("/api/scan");
       recordMs("scan", performance.now() - from);
+      router.refresh();
     } catch (e) {
-      sessionStorage.setItem("scanError", (e as Error).message);
+      setScanError((e as Error).message);
     }
-    location.reload();
-  }, []);
+    await positions;
+    setRefreshing(false);
+    busy.current = false;
+  }, [check, loadPositions, router]);
 
   useEffect(() => {
     recordMs("page", performance.now());
-    setScanError(sessionStorage.getItem("scanError") ?? "");
-    sessionStorage.removeItem("scanError");
-  }, []);
+    if (sessionStorage.getItem("scanAfter")) {
+      sessionStorage.removeItem("scanAfter");
+      refresh();
+    } else loadPositions();
+  }, [loadPositions, refresh]);
 
   // 아래로 끌어서 새로고침 (위의 새로고침 버튼과 같다)
   const [pull, setPull] = useState(0);
@@ -195,26 +234,21 @@ export default function Dashboard({ account, snapshot, watch, top, expiry, passk
     };
   }, [refresh]);
 
-  // 화면을 보고 있는 동안 1분마다 KB 잔고를 다시 읽고, 새 버전이 있는지 본다
-  const [stale, setStale] = useState("");
+  // 화면을 보고 있는 동안 1분마다, 그리고 다시 돌아왔을 때
   useEffect(() => {
-    const check = async () => {
+    const tick = () => {
       if (document.visibilityState !== "visible") return;
-      const json = await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      // 빌드 시각(ISO)이라 글자 비교로 앞뒤를 알 수 있다
-      if (json?.build && json.build > process.env.NEXT_PUBLIC_BUILD!) setStale(json.build);
+      loadPositions();
+      check();
     };
     check();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-      check();
-    }, 60000);
-    document.addEventListener("visibilitychange", check);
+    const timer = setInterval(tick, 60000);
+    document.addEventListener("visibilitychange", tick);
     return () => {
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", check);
+      document.removeEventListener("visibilitychange", tick);
     };
-  }, [router]);
+  }, [check, loadPositions]);
 
   const bySymbol = new Map(snapshot?.items?.map((i) => [i.symbol, i]));
   const merge = (p: Position, extra: { rank?: number; group?: string } = {}): View => {
@@ -300,12 +334,12 @@ export default function Dashboard({ account, snapshot, watch, top, expiry, passk
       <header className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-bold">주식 알리미</h1>
-          <p className="num text-xs text-muted">{account.live ? `KB ${when(account.live)}` : "KB 잔고 못 읽음"}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
+          <p className="num text-xs text-muted">{account.live ? `KB ${when(account.live)}` : account.error ? "KB 잔고 못 읽음" : "KB 확인 중"}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
         </div>
         <div className="flex shrink-0 items-center">
-          <button type="button" aria-label="설정" onClick={() => startOpening(() => router.push("/settings"))} className={iconButton}>
-            {opening ? <Spinner /> : <Gear />}
-          </button>
+          <Link href="/settings" prefetch aria-label="설정" className={`press ${iconButton}`}>
+            <GearIcon />
+          </Link>
           <button type="button" aria-label="새로고침" onClick={refresh} disabled={refreshing} className={iconButton}>
             <span className={refreshing ? "animate-spin" : ""}><RotateCw /></span>
             {stale && !refreshing && <span aria-hidden="true" className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full border-2 border-canvas bg-up" />}
@@ -322,7 +356,7 @@ export default function Dashboard({ account, snapshot, watch, top, expiry, passk
           <button type="button" className="btn shrink-0 !bg-primary text-white" onClick={refresh}>새로고침</button>
         </div>
       )}
-      {refreshing && <div className="mt-2"><LoadBar kind="scan" label="시세·뉴스를 새로 가져오는 중" fallback={15000} /></div>}
+      {refreshing && <div className="mt-2"><LoadBar kind="scan" label="차트·뉴스를 새로 분석하는 중" fallback={15000} /></div>}
       {(scanError || task.message) && !task.busy && <p role="alert" className="mt-3 rounded-xl bg-up-soft px-4 py-3 text-sm text-up">{scanError || task.message}</p>}
       {(account.error || snapshot?.kbError) && (
         <p role="alert" className="mt-3 rounded-xl bg-up-soft px-4 py-3 text-sm text-up">

@@ -125,7 +125,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       group: watch.find((w) => w.symbol === p.symbol)?.group,
       signal: before?.asOf ? before.signal : null,
       call: before?.call,
-      asOf: before?.signal && !before.signal.month ? undefined : before?.asOf,
+      asOf: before?.signal && !before.signal.since?.by ? undefined : before?.asOf,
       news: before?.news ?? [],
       newsAt: before?.newsAt,
       newsFailed: before?.newsFailed,
@@ -156,7 +156,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   // 4-1) AI 교차 판단: 수학 계산과 다르면 AI 를 따른다
   const judged = items.filter((i) => i.signal?.since);
   const targetsForAi = judged.map((i) => ({ symbol: i.symbol, name: i.name, market: i.market, signal: i.signal! }));
-  await crossCheck(targetsForAi, strategy.text, c, (t) => has(t.symbol));
+  const cross = await crossCheck(targetsForAi, strategy.text, c, (t) => has(t.symbol));
   targetsForAi.forEach((t, n) => (judged[n].signal = t.signal));
 
   // 5) 뉴스: 보유는 newsMinutes 마다, 나머지는 오래된 것부터 조금씩
@@ -222,12 +222,14 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   const told = (await db.get<Record<string, Told>>("signals")) ?? {};
   const alerts: { item: Item; key: string; title: string; line: string }[] = [];
   const first: Item[] = [];
+  const switched: string[] = []; // AI 판단이 처음 붙어 타이밍이 달라진 종목
   for (const i of items) {
     const s = i.signal;
     if (!s || !i.call || i.error) continue;
     const mine = i.qty > 0;
     const action = shown(i.call.action, mine);
     const timing = action === "매수" || action === "매도";
+    if (cross.pending.has(i.symbol)) continue; // 이번 주 AI 판단을 받은 뒤에 알린다
     const before = told[i.symbol];
     const next: Told = { action, owned: mine, week: s.week, price: s.price };
     if (!before) {
@@ -235,6 +237,9 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       if (timing) first.push(i);
     } else if (before.owned && !mine) {
       told[i.symbol] = next; // 다 판 종목: 조용히 새로 시작
+    } else if (cross.first.has(i.symbol) && before.action !== action && s.ai && s.ai.phase !== s.math) {
+      told[i.symbol] = next; // 시장이 아니라 판정 방식이 바뀐 것: 종목마다 알리지 않고 한 번에 묶는다
+      switched.push(`${i.name} ${before.action} → ${action}`);
     } else if (timing && before.action !== action) {
       told[i.symbol] = next;
       alerts.push({ item: i, key: `${i.symbol}:${action}:${s.week}`, title: `${action}타이밍 · ${i.name}`, line: i.call.why });
@@ -274,6 +279,12 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   for (const e of alerts) {
     const { added } = await db.addAlert(e.key, e.title, `${time} · ${e.line}\n${detail(e.item)}`);
     if (added) sent.push({ title: e.title, line: e.line });
+  }
+
+  if (switched.length) {
+    const title = `AI 교차 판단으로 타이밍이 바뀐 종목 ${switched.length}개`;
+    const { added } = await db.addAlert(`ai-on:${today()}:${switched.length}`, title, `${time} · 시장이 움직인 것이 아니라 AI 판단을 처음 적용한 결과입니다\n${switched.join("\n")}`);
+    if (added) sent.push({ title, line: switched.slice(0, 5).join("\n") });
   }
 
   // 9) 금리 인하는 따로 (한 달에 한 번)
@@ -322,6 +333,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   snapshot.opinion = changed.length ? ((await opinion(strategy.text, snapshot, changed)) ?? undefined) : prev?.opinion;
 
   await db.set("snapshot", snapshot);
+  await db.set("scanned_at", snapshot.scannedAt); // 화면이 바뀐 때만 다시 가져오게
   await db.set("trend", nextTrends);
   await db.set("signals", told);
 
