@@ -1,5 +1,6 @@
 import { opinion } from "./ai";
 import { db } from "./db";
+import { compose, due, exchangeOf, openToday, type Pending } from "./digest";
 import { countryOf, decide, severeNews, shown } from "./engine";
 import { active, readEvents } from "./events";
 import { readSignal } from "./history";
@@ -217,7 +218,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   }
   await kb?.saveCount();
 
-  // 8) 알림: 처음 들어설 때 한 번, 다음 주에 한 번 더, 풀리면 "지켜보기"
+  // 8) 알림 기록: 처음 들어설 때 한 번, 다음 주에 한 번 더, 풀리면 "지켜보기"
   const time = stamp();
   const told = (await db.get<Record<string, Told>>("signals")) ?? {};
   const alerts: { item: Item; key: string; title: string; line: string }[] = [];
@@ -270,21 +271,21 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     ].filter(Boolean).join("\n");
   };
 
-  const sent: { title: string; line: string }[] = [];
+  const sent: Pending[] = []; // 이번 분석에서 새로 생긴 것. 푸시는 마감 1시간 전에 모아 보낸다
   if (first.length) {
     const lines = first.map((i) => `${i.name} ${shown(i.call!.action, i.qty > 0)}타이밍 (${i.signal!.phase})`);
     const { added } = await db.addAlert(`first:${first.map((i) => i.symbol).join(",")}`, `지금 타이밍인 종목 ${first.length}개`, `${time}\n${lines.join("\n")}`);
-    if (added) sent.push({ title: `지금 타이밍인 종목 ${first.length}개`, line: lines.slice(0, 5).join("\n") });
+    if (added) sent.push({ market: null, title: `지금 타이밍인 종목 ${first.length}개` });
   }
   for (const e of alerts) {
     const { added } = await db.addAlert(e.key, e.title, `${time} · ${e.line}\n${detail(e.item)}`);
-    if (added) sent.push({ title: e.title, line: e.line });
+    if (added) sent.push({ market: exchangeOf(e.item.market), title: e.title });
   }
 
   if (switched.length) {
     const title = `AI 교차 판단으로 타이밍이 바뀐 종목 ${switched.length}개`;
     const { added } = await db.addAlert(`ai-on:${today()}:${switched.length}`, title, `${time} · 시장이 움직인 것이 아니라 AI 판단을 처음 적용한 결과입니다\n${switched.join("\n")}`);
-    if (added) sent.push({ title, line: switched.slice(0, 5).join("\n") });
+    if (added) sent.push({ market: null, title });
   }
 
   // 9) 금리 인하는 따로 (한 달에 한 번)
@@ -292,7 +293,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     const title = "금리 하락 · 매수 검토";
     const line = `미국 10년물이 3개월 동안 ${Math.abs(rate.change).toFixed(2)}%p 내렸습니다`;
     const { added } = await db.addAlert(`rate-cut:${today().slice(0, 7)}`, title, `${time} · ${line}\n${strategy.rules["M-RATE-DOWN"] ?? ""}`);
-    if (added) sent.push({ title, line });
+    if (added) sent.push({ market: null, title });
   }
 
   // 10) 상승장·하락장 판정 (보유 종목만)
@@ -312,7 +313,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     if (!before && !t.verdict.includes("팔지")) continue; // 처음 보는 종목의 인내·유지는 화면에만
     const title = `${dir === "down" ? "하락장" : "상승장"} · ${t.verdict} · ${i.name}`;
     const { added } = await db.addAlert(`trend:${i.symbol}:${t.dir}:${t.verdict}:${t.since}`, title, `${time}\n${detail(i)}\n${strategy.rules[t.rule] ?? ""}`);
-    if (added) sent.push({ title, line: strategy.rules[t.rule] ?? "" });
+    if (added) sent.push({ market: exchangeOf(i.market), title });
   }
 
   const snapshot: Snapshot = {
@@ -337,12 +338,13 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   await db.set("trend", nextTrends);
   await db.set("signals", told);
 
-  if (sent.length) {
-    await sendPush(origin, {
-      title: sent.length === 1 ? sent[0].title : `주식 알림 ${sent.length}건`,
-      body: sent.length === 1 ? `${time}\n${sent[0].line}` : `${time}\n${sent.slice(0, 6).map((e) => e.title).join("\n")}`,
-      url: "/",
-    });
+  // 11) 푸시: 국내·미국 마감 1시간 전에 한 번씩
+  let pending = [...((await db.get<Pending[]>("outbox")) ?? []), ...sent];
+  const now = due();
+  if (now && (await openToday(now.market, now.date)) && (await db.add(`digest:${now.market}:${now.date}`, true)).added) {
+    await sendPush(origin, { ...compose(now.market, pending, items), url: "/" });
+    pending = pending.filter((p) => p.market !== null && p.market !== now.market);
   }
+  await db.set("outbox", pending.slice(-50));
   return { alerts: sent.length, failed: items.filter((i) => i.error).length, total: items.length, kbError };
 }

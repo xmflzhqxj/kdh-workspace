@@ -86,7 +86,7 @@ export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyC
           <p role="status" className="flex items-center gap-2 rounded-xl bg-card px-4 py-3 text-sm font-medium shadow-card">{busy && <Spinner />}{message}</p>
         )}
 
-        <Card title="로그인과 알림" desc="로그인은 1년에 한 번입니다. Face ID를 5번 실패하면 비밀번호를 받습니다.">
+        <Card title="로그인과 알림" desc="알림은 국내장과 미국장이 닫히기 1시간 전에 한 번씩 옵니다. 로그인은 1년에 한 번입니다.">
           <button className={`${wide} !bg-primary text-white`} disabled={busy} onClick={() => run(async () => { const r = await registerFace(); router.refresh(); return r; })}>
             Face ID 등록{passkeyCount ? ` (${passkeyCount}개 됨)` : ""}
           </button>
