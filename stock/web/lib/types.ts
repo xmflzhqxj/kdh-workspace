@@ -1,0 +1,118 @@
+export type Market = "KR" | "US" | "JP" | "FUND";
+export type Phase = "A1" | "A2" | "A3" | "B1" | "B2" | "B3";
+export type Action = "매수" | "매도" | "보유" | "기다림";
+export type Kind = "stock" | "etf";
+
+/** KB 잔고에서 읽은 보유 종목 */
+export interface Position {
+  symbol: string; // 국내 6자리 코드, 미국 티커, 일본 4자리
+  name: string;
+  market: Market;
+  exch?: string; // 미국 거래소 (NAS/NYS/AMX)
+  qty: number;
+  avgPrice: number | null;
+  price: number | null;
+  valueKrw: number;
+  costKrw: number;
+}
+
+/** 앱에 저장하는 관심 종목 (KB 에는 관심 종목 API 가 없다) */
+export interface Watch {
+  symbol: string;
+  name: string;
+  market: "KR" | "US" | "JP";
+  exch?: string;
+  group?: string;
+}
+
+/** 한 주(월~금). DB 에 종목마다 쌓아 둔다. */
+export interface WeekBar {
+  w: string; // 그 주 월요일 YYYYMMDD
+  c: number; // 주말 종가
+  v: number; // 하루 평균 거래량
+  u: number; // 오른 날 수
+  d: number; // 내린 날 수
+}
+
+export interface Trade {
+  date: string; // YYYYMMDD
+  name: string;
+  side: "매수" | "매도";
+  qty: number;
+  price: number | null;
+  currency: "KRW" | "USD";
+  profit?: number; // 국내 매도의 실현손익(원)
+}
+
+export interface News {
+  title: string;
+  link: string;
+  date: string;
+  tone: -1 | 0 | 1;
+  major: boolean;
+}
+
+export interface WeekSummary {
+  w: string;
+  change: number; // 전주 대비 %
+  up: number;
+  down: number;
+  vol: number; // 평소(1년 중앙값) 대비 배수
+}
+
+export interface Signal {
+  phase: Phase;
+  action: Action;
+  weeksIn: number; // 지금 단계가 이어진 주 수
+  week: string; // 판단에 쓴 마지막 완료 주
+  prevPhase: Phase | null;
+  price: number;
+  day: number; // 전일 대비 %
+  spark: number[]; // 최근 52주 종가 + 현재가
+  weeks: WeekSummary[]; // 최근 4주, 오래된 것부터
+  urgent: string; // 최근 10일 누가 더 급한가
+  flow: "up" | "down" | null; // 4주 중 3주 이상 같은 방향
+}
+
+export interface Trend {
+  dir: "up" | "down";
+  verdict: string;
+  since: string;
+  rule: string;
+}
+
+export interface Item extends Position {
+  kind: Kind;
+  rank?: number; // 미국 시가총액 순위 (Top 10)
+  group?: string; // 관심 그룹
+  signal: Signal | null;
+  asOf?: string; // 차트를 읽은 시각
+  trend?: Trend;
+  news: News[];
+  newsAt?: string;
+  newsFailed?: boolean;
+  cautions: string[];
+  error?: string;
+}
+
+export interface Snapshot {
+  scannedAt: string;
+  items: Item[];
+  markets: { symbol: string; name: string; signal: Signal }[];
+  fx: number;
+  rate: { value: number; change: number } | null; // 미국 10년물, 3개월 변화
+  oil: { value: number; change: number } | null; // WTI, 4주 변화 %
+  macroNews: News[];
+  macroAt: string;
+  trades: Trade[];
+  tradesAt: string;
+  opinion?: string;
+  kbError?: string;
+}
+
+export interface Alert {
+  id: number;
+  title: string;
+  body: string;
+  created_at: string;
+}

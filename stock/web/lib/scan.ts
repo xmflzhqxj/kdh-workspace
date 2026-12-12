@@ -1,0 +1,311 @@
+import { opinion } from "./ai";
+import { db } from "./db";
+import { shown } from "./engine";
+import { readSignal } from "./history";
+import { kbSession, type KbSession } from "./kb";
+import { fetchSeries } from "./market";
+import { fetchNews } from "./news";
+import { sendPush } from "./push";
+import { loadStrategy, type Config } from "./strategy";
+import type { Action, Item, News, Position, Signal, Snapshot, Trend, Watch } from "./types";
+import { kindOf, top10 } from "./universe";
+
+const INDICES = [["^KS11", "코스피"], ["^GSPC", "S&P500"], ["^IXIC", "나스닥"]] as const;
+const MACRO = ["기준금리 결정", "전쟁 휴전 증시", "정부 정책 발표 증시", "국제 유가 증시"];
+const HOUR = 3600e3;
+const BUDGET = 20; // 한 번에 차트를 새로 읽는 관심·Top10 종목 수
+const NEWS_BUDGET = 6;
+
+/** "12월 14일(월) 10:30 기준" */
+const stamp = () =>
+  `${new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} 기준`;
+const bars = (phase: string) => "■".repeat(Number(phase[1])) + "□".repeat(3 - Number(phase[1]));
+const signed = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+const age = (iso: string | undefined) => (iso ? Date.now() - Date.parse(iso) : Infinity);
+const today = () => new Date(Date.now() + 9 * HOUR).toISOString().slice(0, 10);
+
+/** 알림을 어디까지 보냈는지. 종목마다 하나. */
+interface Told {
+  action: Action;
+  owned: boolean;
+  week: string;
+  price: number;
+  followed?: boolean;
+}
+
+/** 동시에 몇 개씩만 (Yahoo 요청 제한) */
+async function pool<T>(list: T[], size: number, task: (x: T) => Promise<void>) {
+  let next = 0;
+  await Promise.all(Array.from({ length: size }, async () => { while (next < list.length) await task(list[next++]); }));
+}
+
+const blank = (w: Watch): Position => ({ symbol: w.symbol, name: w.name, market: w.market, exch: w.exch, qty: 0, avgPrice: null, price: null, valueKrw: 0, costKrw: 0 });
+
+/** STRATEGY.md 5-1장: 지속되는 상승장·하락장에서 인내할지 팔지 */
+function judgeTrend(item: Item, dir: "up" | "down", c: Config, since: string): Trend {
+  const bad = item.news.some((n) => c.severeWords.some((w) => n.title.includes(w)));
+  const verdict = dir === "down" ? (bad ? "바로 팔지 검토" : "인내") : bad ? "팔지 검토" : "보유 유지";
+  return { dir, verdict, since, rule: `T-${dir === "down" ? "DOWN" : "UP"}-${bad ? "SELL" : "HOLD"}` };
+}
+
+/** 타이밍은 바꾸지 않고, 눌렀을 때 함께 확인할 것만 모은다 (STRATEGY.md 5장) */
+function cautionsFor(item: Item, c: Config, snap: Pick<Snapshot, "macroNews" | "oil" | "rate">, total: number) {
+  const out: string[] = [];
+  const severe = item.news.find((n) => c.severeWords.some((w) => n.title.includes(w)));
+  if (severe) out.push(`중대한 뉴스: ${severe.title}`);
+  const major = snap.macroNews.filter((n) => n.major);
+  if (major.length >= 2) out.push(`전쟁·정책 같은 큰 변수가 있습니다: ${major[0].title}`);
+  if (snap.oil && Math.abs(snap.oil.change) >= c.oilMovePct) out.push(`국제 유가가 4주 동안 ${signed(snap.oil.change)} 움직였습니다`);
+  const usExposed = item.market === "US" || (item.kind === "etf" && /미국|S&P|나스닥|다우/.test(item.name));
+  if (usExposed && snap.rate && Math.abs(snap.rate.change) >= c.rateMovePoint) {
+    out.push(`미국 10년물 금리가 3개월 동안 ${snap.rate.change > 0 ? "+" : ""}${snap.rate.change.toFixed(2)}%p ${snap.rate.change > 0 ? "올랐습니다" : "내렸습니다"}`);
+  }
+  if (total && item.valueKrw / total > c.maxWeight) out.push(`자산의 ${Math.round((item.valueKrw / total) * 100)}%가 이 종목에 있습니다 (분산)`);
+  return out;
+}
+
+export async function runScan(origin: string): Promise<{ alerts: number; failed: number; total: number; kbError?: string }> {
+  const strategy = loadStrategy();
+  const c = strategy.config;
+  const prev = await db.get<Snapshot>("snapshot");
+  const old = new Map(prev?.items?.map((i) => [i.symbol, i]));
+
+  // 1) 보유 종목은 KB 에서. 실패하면 마지막으로 읽은 목록을 유지한다.
+  const cached = (await db.get<Position[]>("positions")) ?? [];
+  let kb: KbSession | null = null;
+  let positions = cached.filter((p) => p.market !== "FUND");
+  let kbError: string | undefined;
+  try {
+    kb = await kbSession();
+    positions = await kb.positions();
+    await db.set("positions", positions);
+  } catch (e) {
+    kbError = (e as Error).message;
+  }
+  const has = (symbol: string) => positions.some((p) => p.symbol === symbol);
+
+  // 2) 관심 종목. 다 판 종목은 관심으로 옮겨 매수 타이밍을 계속 본다.
+  let watch = (await db.get<Watch[]>("watch")) ?? [];
+  if (!kbError) {
+    const sold = cached.filter((o) => o.market !== "FUND" && !has(o.symbol) && !watch.some((w) => w.symbol === o.symbol));
+    if (sold.length) {
+      watch = [...watch, ...sold.map((p): Watch => ({ symbol: p.symbol, name: p.name, market: p.market as Watch["market"], exch: p.exch }))];
+      await db.set("watch", watch);
+    }
+  }
+
+  // 3) 미국 시가총액 Top 10 은 하루 한 번
+  let top = await db.get<{ day: string; list: Watch[] }>("top10");
+  if (kb && top?.day !== today()) {
+    try {
+      const list = top10(await kb.ranking());
+      if (list.length) await db.set("top10", (top = { day: today(), list }));
+    } catch {
+      /* 어제 목록을 그대로 쓴다 */
+    }
+  }
+
+  const targets = new Map<string, Position>();
+  for (const p of positions) targets.set(p.symbol, p);
+  for (const w of [...watch, ...(top?.list ?? [])]) if (!targets.has(w.symbol)) targets.set(w.symbol, blank(w));
+
+  const items: Item[] = [...targets.values()].map((p) => {
+    const before = old.get(p.symbol);
+    const rank = top?.list.findIndex((w) => w.symbol === p.symbol) ?? -1;
+    return {
+      ...p,
+      kind: kindOf(p.name),
+      rank: rank >= 0 ? rank + 1 : undefined,
+      group: watch.find((w) => w.symbol === p.symbol)?.group,
+      signal: before?.asOf ? before.signal : null,
+      asOf: before?.asOf,
+      news: before?.news ?? [],
+      newsAt: before?.newsAt,
+      newsFailed: before?.newsFailed,
+      cautions: [],
+      error: before?.error,
+    };
+  });
+
+  // 4) 차트: 보유 종목은 매번, 나머지는 6시간이 지난 것부터
+  const owned = items.filter((i) => i.qty > 0);
+  const stale = items.filter((i) => i.qty <= 0 && age(i.asOf) > 6 * HOUR).sort((a, b) => (a.asOf ?? "").localeCompare(b.asOf ?? "")).slice(0, BUDGET);
+  await pool([...owned, ...stale], 5, async (i) => {
+    try {
+      i.signal = await readSignal(i.symbol, i.market as Watch["market"], c);
+      i.asOf = new Date().toISOString();
+      i.error = undefined;
+    } catch (e) {
+      i.error = (e as Error).message;
+      // 못 읽은 종목이 자리를 계속 차지하지 않게 시각은 남긴다
+      i.asOf = new Date().toISOString();
+    }
+  });
+  for (const i of items) {
+    if (i.signal && i.price) i.signal = { ...i.signal, price: i.price }; // 보유 종목 현재가는 KB 값
+    else if (i.signal) i.price = i.signal.price;
+  }
+
+  // 5) 뉴스: 보유는 newsMinutes 마다, 나머지는 오래된 것부터 조금씩
+  const queries = (await db.get<Record<string, string>>("news_query")) ?? {};
+  const newsTargets = [
+    ...owned.filter((i) => age(i.newsAt) >= c.newsMinutes * 60e3),
+    ...items.filter((i) => i.qty <= 0 && age(i.newsAt) > 6 * HOUR).sort((a, b) => (a.newsAt ?? "").localeCompare(b.newsAt ?? "")).slice(0, NEWS_BUDGET),
+  ];
+  await pool(newsTargets, 4, async (i) => {
+    const list = await fetchNews(queries[i.symbol] || i.name, c);
+    i.newsFailed = list === null;
+    i.news = list ?? i.news;
+    i.newsAt = new Date().toISOString();
+  });
+
+  // 6) 바깥 사정
+  const freshMacro = age(prev?.macroAt) >= c.newsMinutes * 60e3;
+  const [fx, tnx, oilSeries, macroLists] = await Promise.all([
+    fetchSeries("KRW=X").catch(() => null),
+    fetchSeries("^TNX").catch(() => null),
+    fetchSeries("CL=F").catch(() => null),
+    freshMacro ? Promise.all(MACRO.map((q) => fetchNews(q, c, 5))) : null,
+  ]);
+  const ago = (s: Awaited<ReturnType<typeof fetchSeries>>, days: number) => s.bars[Math.max(0, s.bars.length - days)].close;
+  const rate = tnx ? { value: tnx.price, change: tnx.price - ago(tnx, 63) } : null;
+  const oil = oilSeries ? { value: oilSeries.price, change: (oilSeries.price / ago(oilSeries, 20) - 1) * 100 } : null;
+  const fetched = macroLists?.flatMap((l) => l ?? []) ?? [];
+  const macroNews: News[] = fetched.length ? [...new Map(fetched.map((n) => [n.title, n])).values()] : (prev?.macroNews ?? []);
+  const markets: Snapshot["markets"] = [];
+  for (const [symbol, name] of INDICES) {
+    const signal = await readSignal(symbol, "US", c).catch((): Signal | null => null);
+    if (signal) markets.push({ symbol, name, signal });
+  }
+
+  const total = items.reduce((sum, i) => sum + i.valueKrw, 0);
+  for (const i of items) i.cautions = cautionsFor(i, c, { macroNews, oil, rate }, total);
+
+  // 7) 매매 내역은 6시간마다
+  let trades = prev?.trades ?? [];
+  let tradesAt = prev?.tradesAt ?? "";
+  if (kb && age(tradesAt || undefined) > 6 * HOUR) {
+    try {
+      trades = await kb.trades();
+      tradesAt = new Date().toISOString();
+    } catch {
+      /* 다음 분석 때 다시 */
+    }
+  }
+  await kb?.saveCount();
+
+  // 8) 알림: 처음 들어설 때 한 번, 다음 주에 한 번 더, 풀리면 "지켜보기"
+  const time = stamp();
+  const told = (await db.get<Record<string, Told>>("signals")) ?? {};
+  const events: { item: Item; key: string; title: string; line: string }[] = [];
+  const first: Item[] = [];
+  for (const i of items) {
+    const s = i.signal;
+    if (!s || i.error) continue;
+    const mine = i.qty > 0;
+    const action = shown(s.action, mine);
+    const timing = action === "매수" || action === "매도";
+    const before = told[i.symbol];
+    const next: Told = { action, owned: mine, week: s.week, price: s.price };
+    if (!before) {
+      told[i.symbol] = next;
+      if (timing) first.push(i);
+    } else if (before.owned && !mine) {
+      told[i.symbol] = next; // 다 판 종목: 조용히 새로 시작
+    } else if (timing && before.action !== action) {
+      told[i.symbol] = next;
+      events.push({ item: i, key: `${i.symbol}:${action}:${s.week}`, title: `${action}타이밍 · ${i.name}`, line: `${s.phase} 단계에 들어섰습니다` });
+    } else if (timing && s.week > before.week && !before.followed) {
+      told[i.symbol] = { ...before, owned: mine, followed: true };
+      const move = (s.price / before.price - 1) * 100;
+      const note =
+        action === "매도"
+          ? move < 0 ? "더 내렸고 단계도 그대로라 매도타이밍이 이어집니다" : "가격은 버텼지만 단계는 아직 매도 쪽입니다"
+          : move > 0 ? "오르기 시작했고 단계도 그대로입니다" : "아직 싸지만 단계는 그대로 매수 쪽입니다";
+      events.push({ item: i, key: `${i.symbol}:follow:${s.week}`, title: `한 주 뒤에도 ${action}타이밍 · ${i.name}`, line: `첫 알림 뒤 ${signed(move)}. ${note}` });
+    } else if (!timing && (before.action === "매수" || before.action === "매도")) {
+      told[i.symbol] = next;
+      events.push({ item: i, key: `${i.symbol}:watch:${s.week}`, title: `지금은 지켜보기 · ${i.name}`, line: `${before.action}타이밍이 끝나고 ${s.phase} 단계가 됐습니다` });
+    } else {
+      told[i.symbol] = { ...before, owned: mine, action };
+    }
+  }
+
+  const detail = (i: Item) => {
+    const s = i.signal!;
+    const week = s.weeks[s.weeks.length - 1];
+    return [
+      `${s.phase} ${bars(s.phase)} · 최근 1주 ${signed(week.change)}, 거래량 평소의 ${week.vol.toFixed(1)}배`,
+      strategy.rules[`C-${s.phase}`],
+      ...i.cautions.map((t) => `확인: ${t}`),
+    ].filter(Boolean).join("\n");
+  };
+
+  const sent: { title: string; line: string }[] = [];
+  if (first.length) {
+    const lines = first.map((i) => `${i.name} ${shown(i.signal!.action, i.qty > 0)}타이밍 (${i.signal!.phase})`);
+    const { added } = await db.addAlert(`first:${first.map((i) => i.symbol).join(",")}`, `지금 타이밍인 종목 ${first.length}개`, `${time}\n${lines.join("\n")}`);
+    if (added) sent.push({ title: `지금 타이밍인 종목 ${first.length}개`, line: lines.slice(0, 5).join("\n") });
+  }
+  for (const e of events) {
+    const { added } = await db.addAlert(e.key, e.title, `${time} · ${e.line}\n${detail(e.item)}`);
+    if (added) sent.push({ title: e.title, line: e.line });
+  }
+
+  // 9) 금리 인하는 따로 (한 달에 한 번)
+  if (rate && rate.change <= -c.rateMovePoint) {
+    const title = "금리 하락 · 매수 검토";
+    const line = `미국 10년물이 3개월 동안 ${Math.abs(rate.change).toFixed(2)}%p 내렸습니다`;
+    const { added } = await db.addAlert(`rate-cut:${today().slice(0, 7)}`, title, `${time} · ${line}\n${strategy.rules["M-RATE-DOWN"] ?? ""}`);
+    if (added) sent.push({ title, line });
+  }
+
+  // 10) 상승장·하락장 판정 (보유 종목만)
+  const trends = (await db.get<Record<string, Trend>>("trend")) ?? {};
+  const nextTrends: Record<string, Trend> = {};
+  for (const i of items) {
+    const before = trends[i.symbol];
+    if (i.qty <= 0 || !i.signal) continue;
+    const dir = i.signal.flow ?? (before && before.dir === (i.signal.phase[0] === "A" ? "up" : "down") ? before.dir : null);
+    if (!dir) continue;
+    const t = judgeTrend(i, dir, c, before?.dir === dir ? before.since : today());
+    nextTrends[i.symbol] = t;
+    const timing = i.signal.action === "매수" || i.signal.action === "매도";
+    if (timing && !t.verdict.includes("팔지")) continue; // 단계가 먼저다
+    i.trend = t;
+    if (before && before.dir === t.dir && before.verdict === t.verdict) continue;
+    if (!before && !t.verdict.includes("팔지")) continue; // 처음 보는 종목의 인내·유지는 화면에만
+    const title = `${dir === "down" ? "하락장" : "상승장"} · ${t.verdict} · ${i.name}`;
+    const { added } = await db.addAlert(`trend:${i.symbol}:${t.dir}:${t.verdict}:${t.since}`, title, `${time}\n${detail(i)}\n${strategy.rules[t.rule] ?? ""}`);
+    if (added) sent.push({ title, line: strategy.rules[t.rule] ?? "" });
+  }
+
+  const snapshot: Snapshot = {
+    scannedAt: new Date().toISOString(),
+    items,
+    markets: markets.length ? markets : (prev?.markets ?? []),
+    fx: fx?.price ?? prev?.fx ?? 0,
+    rate,
+    oil,
+    macroNews: macroNews.slice(0, 10),
+    macroAt: freshMacro ? new Date().toISOString() : prev!.macroAt,
+    trades,
+    tradesAt,
+    kbError,
+  };
+  const changed = events.filter((e) => shown(e.item.signal!.action, e.item.qty > 0) !== "기다림").map((e) => e.item);
+  snapshot.opinion = changed.length ? ((await opinion(strategy.text, snapshot, changed)) ?? undefined) : prev?.opinion;
+
+  await db.set("snapshot", snapshot);
+  await db.set("trend", nextTrends);
+  await db.set("signals", told);
+
+  if (sent.length) {
+    await sendPush(origin, {
+      title: sent.length === 1 ? sent[0].title : `주식 알림 ${sent.length}건`,
+      body: sent.length === 1 ? `${time}\n${sent[0].line}` : `${time}\n${sent.slice(0, 6).map((e) => e.title).join("\n")}`,
+      url: "/",
+    });
+  }
+  return { alerts: sent.length, failed: items.filter((i) => i.error).length, total: items.length, kbError };
+}
