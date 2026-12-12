@@ -41,7 +41,7 @@ export default function WeekCompare({ days }: { days: Day[] }) {
   };
 
   return (
-    <section aria-label="전주와 이번 주 비교" className="space-y-3">
+    <section aria-label="전주와 이번 주 비교" className="mx-auto max-w-md space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-bold">전주 vs 이번 주</h3>
         <p className="flex gap-3 text-xs text-muted" aria-hidden="true">

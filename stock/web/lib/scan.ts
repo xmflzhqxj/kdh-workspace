@@ -1,6 +1,6 @@
 import { opinion } from "./ai";
 import { db } from "./db";
-import { countryOf, decide, shown } from "./engine";
+import { countryOf, decide, severeNews, shown } from "./engine";
 import { active, readEvents } from "./events";
 import { readSignal } from "./history";
 import { kbSession, type KbSession } from "./kb";
@@ -45,7 +45,7 @@ const blank = (w: Watch): Position => ({ symbol: w.symbol, name: w.name, market:
 
 /** STRATEGY.md 5-1장: 지속되는 상승장·하락장에서 인내할지 팔지 */
 function judgeTrend(item: Item, dir: "up" | "down", c: Config, since: string): Trend {
-  const bad = item.news.some((n) => c.severeWords.some((w) => n.title.includes(w)));
+  const bad = !!severeNews(item, c);
   const verdict = dir === "down" ? (bad ? "바로 팔지 검토" : "인내") : bad ? "팔지 검토" : "보유 유지";
   return { dir, verdict, since, rule: `T-${dir === "down" ? "DOWN" : "UP"}-${bad ? "SELL" : "HOLD"}` };
 }
@@ -53,7 +53,7 @@ function judgeTrend(item: Item, dir: "up" | "down", c: Config, since: string): T
 /** 타이밍은 바꾸지 않고, 눌렀을 때 함께 확인할 것만 모은다 (STRATEGY.md 5장) */
 function cautionsFor(item: Item, c: Config, snap: Pick<Snapshot, "macroNews" | "oil" | "rate">, events: MarketEvent[], total: number) {
   const out: string[] = [];
-  const severe = item.news.find((n) => c.severeWords.some((w) => n.title.includes(w)));
+  const severe = severeNews(item, c);
   if (severe) out.push(`중대한 뉴스: ${severe.title}`);
   const country = countryOf(item.name, item.market);
   for (const e of events) {
@@ -124,7 +124,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       group: watch.find((w) => w.symbol === p.symbol)?.group,
       signal: before?.asOf ? before.signal : null,
       call: before?.call,
-      asOf: before?.signal && !before.signal.days ? undefined : before?.asOf,
+      asOf: before?.signal && !before.signal.since ? undefined : before?.asOf,
       news: before?.news ?? [],
       newsAt: before?.newsAt,
       newsFailed: before?.newsFailed,
@@ -194,7 +194,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   const total = items.reduce((sum, i) => sum + i.valueKrw, 0);
   for (const i of items) {
     i.cautions = cautionsFor(i, c, { macroNews, oil, rate }, live, total);
-    i.call = i.signal?.days ? decide(i, i.signal, live, c, i.call) : null;
+    i.call = i.signal?.since ? decide(i, i.signal, live, c, i.call) : null;
   }
 
   // 7) 매매 내역은 6시간마다

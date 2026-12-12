@@ -9,13 +9,13 @@ import type { MarketEvent, News } from "./types";
 const QUERIES = ["연준 기준금리", "한국은행 기준금리 금통위", "일본은행 기준금리", "전쟁 발발 선전포고 전면전", "비상계엄 탄핵안 가결 쿠데타", "관세 폭탄 전면 제재 발표"];
 
 /** 아직 일어나지 않은 일 */
-const GUESS = /기대|전망|가능성|예상|관측|시사|압박|요구|주장|논의|검토|앞두|해야|할까|될까|않|동결|불발|우려|속도\s?조절|베팅|확률|신중|미리보기|주목|관전|단서|딜레마|고민|후보|예고|시점|듯|추진|\?/;
+const GUESS = /기대|전망|가능성|예상|관측|시사|압박|요구|주장|논의|검토|앞두|해야|할까|될까|않|동결|불발|우려|속도\s?조절|베팅|확률|신중|미리보기|주목|관전|단서|딜레마|고민|후보|예고|시점|듯|추진|위협|경고|엄포|\?/;
 /** 금리 결정을 사실로 전하는 제목에 있는 말 */
 const DONE = /\d(\.\d+)?\s?%|\d+bp|결정|단행|만장일치|연속|빅컷|전격|내렸|올렸|낮췄/;
 /** 지난 일을 다시 말하는 기사 */
 const PAST = /주년|당시|재판|특검|수사|판결|선고|혐의|내란|사태|년\s?전|영화|드라마|게임|책|역사/;
 const CALM = /휴전|종전|평화|협상|합의|철회|유예|ceasefire|peace/i;
-const MAJOR = /전쟁\s?(발발|선포)|선전\s?포고|개전|전면전|(전격|전면)\s?(침공|공습)|침공\s?개시|계엄\s?(선포|령)|비상계엄|탄핵(안|소추안)?.{0,6}가결|쿠데타\s?(발생|선언|일으)|관세\s?폭탄|전면\s?제재/;
+const MAJOR = /전쟁\s?(발발|선포)|선전\s?포고|개전|전면전|(전격|전면)\s?(침공|공습)|침공\s?개시|계엄\s?(선포|령)|비상계엄|(대통령|尹|총리).{0,10}탄핵(안|소추안)?.{0,6}가결|쿠데타\s?(발생|선언|일으)|관세\s?폭탄|전면\s?제재/;
 /** 우리 주식 시장이 아닌 곳에서 벌어진 일: 대상 나라가 따로 있다 */
 const ELSEWHERE = /우크라|러시아|러,|이란|이스라엘|가자|레바논|시리아|예멘|대만|중국|中|인도|파키스탄|베네수|멕시코|캐나다|유럽|EU|프랑스|독일|태국|캄보디아|수단|미얀마/;
 const COUNTRIES = { KR: /한국|韓|국내|서울|북한|北|코스피/, US: /미국|美|뉴욕|워싱턴/, JP: /일본|日|도쿄/ } as const;
@@ -44,7 +44,7 @@ export function detect(headlines: News[], need: number): Omit<MarketEvent, "last
     if (MAJOR.test(t) && !CALM.test(t) && !PAST.test(t) && !GUESS.test(t)) {
       const targets = ELSEWHERE.test(t) ? [] : (Object.keys(COUNTRIES) as (keyof typeof COUNTRIES)[]).filter((k) => COUNTRIES[k].test(t));
       // 계엄·탄핵은 나라 이름이 없으면 국내 일이다
-      if (!targets.length && !ELSEWHERE.test(t) && /계엄|탄핵/.test(t)) targets.push("KR");
+      if (!targets.length && !ELSEWHERE.test(t) && /계엄|(대통령|尹|총리).{0,10}탄핵/.test(t)) targets.push("KR");
       for (const c of targets.length ? targets : ["OTHER"]) add(`major:${c}`, n);
     }
   }

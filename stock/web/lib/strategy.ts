@@ -5,7 +5,7 @@ export interface Config {
   volLow: number; volUp: number; volBurst: number; volRising: number; a1Weeks: number;
   urgentSell: number; urgentBuy: number; rateMovePoint: number; oilMovePct: number; maxWeight: number; newsMinutes: number;
   eventHeadlines: number; spillDrop: number; spikeMove: number; reactionNews: number; reactionDrop: number;
-  goodWords: string[]; badWords: string[]; majorWords: string[]; severeWords: string[];
+  eventGood: string[]; eventBad: string[]; goodWords: string[]; badWords: string[]; majorWords: string[]; severeWords: string[];
 }
 
 /** 분석할 때마다 STRATEGY.md 를 읽는다. 설정 블록 = 판단 기준, "[ID] 문장" = 알림 근거. */

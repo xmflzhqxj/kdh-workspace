@@ -1,5 +1,6 @@
 import type { Action, Call, MarketEvent, Phase, Signal, WeekBar, WeekSummary } from "./types";
 import type { Config } from "./strategy";
+import { kindOf } from "./universe";
 
 export interface Bar {
   date: string; // YYYYMMDD
@@ -64,6 +65,7 @@ export function classify(weeks: WeekBar[], c: Config) {
   let weeksIn = 0;
   let usual = 1;
   let stageNow: 1 | 2 | 3 = 1;
+  let since = { week: weeks[0].w, vol: 1 };
   let stage = 1; // 한 방향 안에서는 지침의 순서대로 1→2→3 으로만 간다
 
   for (let k = 8; k < weeks.length; k++) {
@@ -84,6 +86,10 @@ export function classify(weeks: WeekBar[], c: Config) {
     // 폭발한 주가 하나뿐이고 나머지가 평소 수준이면 3이 아니라 2로 본다 (쌓인 거래량만 인정)
     const burst = Math.max(...r) >= c.volBurst;
     stageNow = burst && r.filter((x) => x >= c.volUp).length >= 2 ? 3 : burst || late >= c.volUp || (late >= early * c.volRising && late >= c.volLow) ? 2 : 1;
+    if (up !== wasUp || stageNow > stage) {
+      const peak = r.indexOf(Math.max(...r));
+      since = { week: weeks[k - 3 + peak].w, vol: r[peak] };
+    }
     stage = up === wasUp ? Math.max(stage, stageNow) : stageNow;
 
     const next = `${up ? "A" : "B"}${stage}` as Phase;
@@ -99,7 +105,7 @@ export function classify(weeks: WeekBar[], c: Config) {
   const recent: WeekSummary[] = weeks.slice(k - 3).map((w, i) => ({ w: w.w, change: pct(close[k - 4 + i], w.c), up: w.u, down: w.d, vol: w.v / usual }));
   const same = recent.filter((w) => (up ? w.change > 0 : w.change < 0)).length;
   const flow: Signal["flow"] = same >= 3 ? (up ? "up" : "down") : null;
-  return { phase, prevPhase, weeksIn, week: weeks[k].w, weeks: recent, flow, stageNow, action: actionFor(phase, weeksIn, c) };
+  return { phase, prevPhase, weeksIn, week: weeks[k].w, weeks: recent, flow, stageNow, since, action: actionFor(phase, weeksIn, c) };
 }
 
 /** [LAW] 최근 10일 거래량 중 오른 날의 비중 */
@@ -139,9 +145,19 @@ function phaseWhy(s: Signal) {
     B2: "현금을 들고 기다립니다",
     B3: "던지는 사람이 몰린 때라 매수타이밍입니다",
   }[s.phase];
-  if (s.stageNow < level) return `이번 ${flow} 흐름에서 거래량이 이미 ${level === 3 ? "폭발했기" : "늘었기"} 때문에(지난주는 평소의 ${vol}배) ${tail}.`;
-  const volume = level === 1 ? "거래량이 적어" : level === 2 ? "거래량이 늘어" : "거래량이 폭발해";
-  return `최근 한 달이 ${flow} 흐름이고 ${volume}(지난주 평소의 ${vol}배) ${tail}.`;
+  if (level === 1) return `최근 한 달이 ${flow} 흐름이고 거래량이 적어(지난주 평소의 ${vol}배) ${tail}.`;
+  // 숫자는 내려오지 않으므로, 지금이 아니라 그 숫자가 된 주를 근거로 말한다
+  const at = `${Number(s.since.week.slice(4, 6))}/${Number(s.since.week.slice(6, 8))} 주`;
+  const rose = s.since.vol >= 1.2 ? `거래량이 평소의 ${s.since.vol.toFixed(1)}배로 ${level === 3 ? "폭발한" : "늘어난"}` : "거래량이 다시 늘기 시작한";
+  return `${at}에 ${rose} 뒤 ${flow} 흐름이 이어져 ${tail}.`;
+}
+
+/** 그 회사의 중대한 문제. ETF 의 뉴스는 시장 전체 검색이라 남의 회사 일이 섞이므로 보지 않는다. */
+export function severeNews(item: Facts, c: Config) {
+  if (kindOf(item.name) === "etf") return undefined;
+  const key = item.name.replace(/\(.*?\)|\s[A-C]$/g, "").replace(/\s/g, "");
+  const hits = item.news.filter((n) => n.title.replace(/\s/g, "").includes(key) && c.severeWords.some((w) => n.title.includes(w)));
+  return hits.length >= 2 ? hits[0] : undefined;
 }
 
 /** STRATEGY.md 3-1장. 위에 있는 상황이 먼저이고, 해당이 없으면 단계를 따른다. */
@@ -154,8 +170,7 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
   const hit = major.find((e) => e.country === country);
   if (hit) return make("매도", "X-MAJOR", `${NATION[country]}에 중대한 변수(${monthDay(hit.since)}부터)가 생겨 단계(${s.phase})보다 앞서 매도타이밍입니다.`);
 
-  const severe = item.news.find((n) => c.severeWords.some((w) => n.title.includes(w)));
-  if (severe) return make("매도", "X-SEVERE", `회사에 중대한 문제를 알리는 뉴스가 나와 단계(${s.phase})보다 앞서 매도타이밍입니다.`);
+  if (severeNews(item, c)) return make("매도", "X-SEVERE", `회사에 중대한 문제를 알리는 뉴스가 나와 단계(${s.phase})보다 앞서 매도타이밍입니다.`);
 
   // 한 번 확인된 영향은 사건이 끝날 때까지 유지해 하루하루 뒤집히지 않게 한다
   if (major.length && (before?.rule === "X-SPILL" || (s.move5 <= -c.spillDrop && s.below20))) {
@@ -173,8 +188,9 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
 
   // 뉴스 반응 규칙은 한 번 켜지면 그 주 동안 유지한다
   const keep = (rule: string) => before?.rule === rule && before.week === s.week;
-  const good = item.news.filter((n) => n.tone > 0).length;
-  const bad = item.news.filter((n) => n.tone < 0).length;
+  const count = (words: string[]) => item.news.filter((n) => words.some((w) => n.title.toLowerCase().includes(w))).length;
+  const good = count(c.eventGood);
+  const bad = count(c.eventBad);
   if ((s.phase === "A2" || s.phase === "A3") && (keep("X-GOOD-FLAT") || (good >= c.reactionNews && bad === 0 && s.move5 <= -c.reactionDrop))) {
     return make("매도", "X-GOOD-FLAT", `호재가 여럿인데도 주가가 내려 단계(${s.phase})보다 앞서 매도타이밍입니다.`);
   }
