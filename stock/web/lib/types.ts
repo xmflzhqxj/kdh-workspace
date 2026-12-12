@@ -92,6 +92,16 @@ export interface Signal {
   month?: Month;
   math?: Phase; // 수학 계산 단계 (AI 판단을 적용해도 남긴다)
   ai?: { phase: Phase; reason: string };
+  holders?: Holders;
+}
+
+/** 4주 동안 누가 사고팔았나: 거래량 대비 순매수 % (국내 종목만, KB) */
+export interface Holders {
+  from: string; // 첫 주 월요일
+  to: string; // 마지막 주 월요일
+  person: number;
+  foreign: number;
+  organ: number;
 }
 
 /** 단계보다 앞서는 세상일 */
@@ -153,6 +163,7 @@ export interface Snapshot {
   trades: Trade[];
   tradesAt: string;
   events?: MarketEvent[];
+  funds?: { date: string; deposit: number; depositDiff: number; credit: number; creditDiff: number }; // 10억원
   opinion?: string;
   kbError?: string;
 }

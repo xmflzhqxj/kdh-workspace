@@ -4,6 +4,7 @@ import { compose, due, exchangeOf, openToday, type Pending } from "./digest";
 import { countryOf, decide, severeNews, shown } from "./engine";
 import { active, readEvents } from "./events";
 import { readSignal } from "./history";
+import { readHolders } from "./holders";
 import { crossCheck } from "./judge";
 import { kbSession, type KbSession } from "./kb";
 import { fetchSeries } from "./market";
@@ -16,7 +17,7 @@ import { kindOf, top10 } from "./universe";
 const INDICES = [["^KS11", "코스피"], ["^GSPC", "S&P500"], ["^IXIC", "나스닥"]] as const;
 const MACRO = ["기준금리 결정", "전쟁 휴전 증시", "정부 정책 발표 증시", "국제 유가 증시"];
 const HOUR = 3600e3;
-const RULE = 2; // 판정 규칙을 바꾸면 올린다. 그때 달라진 타이밍은 시장 알림이 아니라 정정 한 건으로 묶는다
+const RULE = 3; // 판정 규칙을 바꾸면 올린다. 그때 달라진 타이밍은 시장 알림이 아니라 정정 한 건으로 묶는다
 const BUDGET = 20; // 한 번에 차트를 새로 읽는 관심·Top10 종목 수
 const NEWS_BUDGET = 6;
 
@@ -136,9 +137,11 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     };
   });
 
+  const corrected = (await db.get<number>("rule")) !== RULE;
+
   // 4) 차트: 보유 종목은 매번, 나머지는 6시간이 지난 것부터
   const owned = items.filter((i) => i.qty > 0);
-  const stale = items.filter((i) => i.qty <= 0 && age(i.asOf) > 6 * HOUR).sort((a, b) => (a.asOf ?? "").localeCompare(b.asOf ?? "")).slice(0, BUDGET);
+  const stale = items.filter((i) => i.qty <= 0 && (corrected || age(i.asOf) > 6 * HOUR)).sort((a, b) => (a.asOf ?? "").localeCompare(b.asOf ?? "")).slice(0, corrected ? items.length : BUDGET);
   await pool([...owned, ...stale], 5, async (i) => {
     try {
       i.signal = await readSignal(i.symbol, i.market as Watch["market"], c);
@@ -160,6 +163,11 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   const targetsForAi = judged.map((i) => ({ symbol: i.symbol, name: i.name, market: i.market, signal: i.signal! }));
   const cross = await crossCheck(targetsForAi, strategy.text, c, (t) => has(t.symbol));
   targetsForAi.forEach((t, n) => (judged[n].signal = t.signal));
+
+  // 4-2) 누가 사고파는지 (국내). 보유 종목부터
+  const domestic = [...items].filter((i) => i.market === "KR" && i.signal?.since).sort((a, b) => b.qty - a.qty);
+  const holders = await readHolders(kb, domestic.map((i) => ({ symbol: i.symbol, week: i.signal!.week })));
+  for (const i of domestic) i.signal = { ...i.signal!, holders: holders.get(i.symbol) };
 
   // 5) 뉴스: 보유는 newsMinutes 마다, 나머지는 오래된 것부터 조금씩
   const queries = (await db.get<Record<string, string>>("news_query")) ?? {};
@@ -217,12 +225,21 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       /* 다음 분석 때 다시 */
     }
   }
+  // 증시 주변자금은 하루 한 번
+  let funds = prev?.funds;
+  if (kb && (await db.get<string>("funds_day")) !== today()) {
+    try {
+      funds = await kb.funds();
+      await db.set("funds_day", today());
+    } catch {
+      /* 다음 분석 때 다시 */
+    }
+  }
   await kb?.saveCount();
 
   // 8) 알림 기록: 처음 들어설 때 한 번, 다음 주에 한 번 더, 풀리면 "지켜보기"
   const time = stamp();
   const told = (await db.get<Record<string, Told>>("signals")) ?? {};
-  const corrected = (await db.get<number>("rule")) !== RULE;
   const fixed: string[] = [];
   const alerts: { item: Item; key: string; title: string; line: string }[] = [];
   const first: Item[] = [];
@@ -296,7 +313,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
 
   if (fixed.length) {
     const title = `판단을 바로잡아 타이밍이 바뀐 종목 ${fixed.length}개`;
-    const { added } = await db.addAlert(`rule:${RULE}`, title, `${time} · 시장이 움직인 것이 아니라, 단계 숫자는 내려가지 않는다는 지침을 AI 판단에도 적용한 결과입니다\n${fixed.join("\n")}`);
+    const { added } = await db.addAlert(`rule:${RULE}`, title, `${time} · 시장이 움직인 것이 아니라, 판정 기준을 바꾼 결과입니다\n${fixed.join("\n")}`);
     if (added) sent.push({ market: null, title });
   }
 
@@ -340,6 +357,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     trades,
     tradesAt,
     events: live,
+    funds,
     kbError,
   };
   const changed = alerts.filter((a) => shown(a.item.call!.action, a.item.qty > 0) !== "기다림").map((a) => a.item);

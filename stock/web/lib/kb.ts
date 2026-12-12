@@ -7,7 +7,7 @@ import { db } from "./db";
 import type { Position, Trade } from "./types";
 import type { Ranked } from "./universe";
 
-const READ_ONLY = ["SSQM2952", "SPQM2226", "SSQM2442", "SPQM2205", "IVU10140", "GSS10030", "GSA10170"] as const;
+const READ_ONLY = ["SSQM2952", "SPQM2226", "SSQM2442", "SPQM2205", "IVU10140", "GSS10030", "GSA10170", "IVU10430", "IVA10370"] as const;
 type Tr = (typeof READ_ONLY)[number];
 type Row = Record<string, string>;
 type Body = Record<string, string | Row[] | undefined>;
@@ -49,13 +49,16 @@ export async function kbSession() {
     if (!READ_ONLY.includes(tr)) throw new Error(`허용되지 않은 TR: ${tr}`);
     const run = queue.then(async () => {
       count++;
-      const res = await fetch(`${base()}/api/v1/${tr.toLowerCase()}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", appKey: process.env.KB_APP_KEY!, Authorization: `bearer ${token}` },
-        body: JSON.stringify({ dataHeader: HEADER, dataBody }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(10000),
-      });
+      // KB 응답이 늦거나 끊기면 한 번 더 보낸다 (조회만 하므로 다시 보내도 안전하다)
+      const send = () =>
+        fetch(`${base()}/api/v1/${tr.toLowerCase()}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", appKey: process.env.KB_APP_KEY!, Authorization: `bearer ${token}` },
+          body: JSON.stringify({ dataHeader: HEADER, dataBody }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(12000),
+        });
+      const res = await send().catch(() => new Promise((r) => setTimeout(r, 700)).then(send));
       const json = await res.json().catch(() => null);
       // HTTP 200 이어도 processFlag B 는 업무 오류다
       if (!res.ok || !json?.dataBody || json.dataHeader?.processFlag === "B") {
@@ -158,6 +161,18 @@ export async function kbSession() {
       .slice(0, 40);
   }
 
+  /** 국내 종목·ETF 의 일별 투자자별 순매수 수량 (IVU10430). 2016-12 부터 한 번에 온다. */
+  async function investors(code: string, from: string, to: string) {
+    const b = await call("IVU10430", { excg_clsf: "0", trd_clsf: "1", is_cd: code, amt_q_clsf: "2", acml_clsf: "2", strt_dt: from, end_dt: to });
+    return (rows(b, "out") ?? []).map((r) => ({ date: s(r.dt), person: n(r.indv), foreign: n(r.fgnr), organ: n(r.ogn), volume: n(r.vlm) })).filter((r) => r.date);
+  }
+
+  /** 증시 주변자금 (IVA10370): 고객예탁금과 신용잔고, 10억원 */
+  async function funds() {
+    const b = await call("IVA10370", {});
+    return { date: s(b.dt), deposit: n(b.cs_dpst), depositDiff: n(b.cs_dpst_cmpr_amt), credit: n(b.crdt_blnc), creditDiff: n(b.crdt_blnc_cmpr_amt) };
+  }
+
   /** 사용량 표시용. KB 는 한도·사용량 조회를 제공하지 않아 앱이 직접 센다. */
   async function saveCount() {
     const date = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -166,7 +181,7 @@ export async function kbSession() {
     count = 0;
   }
 
-  return { positions, ranking, lookup, trades, saveCount };
+  return { positions, ranking, lookup, trades, investors, funds, saveCount };
 }
 
 export type KbSession = Awaited<ReturnType<typeof kbSession>>;

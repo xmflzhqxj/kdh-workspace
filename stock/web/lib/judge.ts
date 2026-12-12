@@ -69,6 +69,7 @@ export async function ask(guide: string, list: object[]) {
   const prompt = `너는 아래 투자 지침의 단계 표로 주식의 단계를 판정한다. 주어진 지표만 쓰고 뉴스·기억·추측을 보태지 마라.
 판정 순서: 1) 최근 4주·그 전 4주·26주 가격으로 방향을 정한다. 오름 흐름이면 A, 내림 흐름이면 B.
 2) 거래량으로 단계를 정한다. 평소보다 적으면 1단계(A1, B1), 늘어나는 중이면 2단계(A2, B2), 폭발(평소나 그 전 4주의 2배 안팎 이상)하면 3단계(A3, B3).
+B3 는 최근 4주 평균 거래량이 평소의 2배 이상일 때만 고른다.
 reason 은 지표의 수치를 넣은 한국어 한 문장이다. 소유자 수처럼 지표에 없는 것은 말하지 마라.
 답은 JSON 배열 [{"symbol":"","phase":"","reason":""}] 만 출력한다.
 
@@ -93,6 +94,7 @@ export function apply(signal: Signal, ai: AiCall | undefined, c: Config): Signal
   // [지침 4번] 한 방향 안에서 숫자는 내려오지 않는다. AI 는 지난 단계를 모르고 지금 거래량만 보므로 여기서 지킨다
   let phase = mine?.phase ?? math;
   for (const floor of [math, mine?.before]) if (floor && floor[0] === phase[0] && floor > phase) phase = floor;
+  if (phase === "B3" && math !== "B3") phase = "B2"; // 매수가 걸린 B3 는 보수적으로: AI 만으로는 올리지 않는다
   // 수학과 다른 A1 은 AI 가 2주 연속 A1 일 때만 매수로 본다
   const weeksIn = phase === math ? signal.weeksIn : mine?.before === phase ? c.a1Weeks : 1;
   return { ...signal, math, phase, ai: mine && { phase: mine.phase, reason: mine.reason }, action: actionFor(phase, weeksIn, c) };

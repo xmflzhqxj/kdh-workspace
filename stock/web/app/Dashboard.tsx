@@ -358,7 +358,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       )}
       {refreshing && <div className="mt-2"><LoadBar kind="scan" label="차트·뉴스를 새로 분석하는 중" fallback={15000} /></div>}
       {(scanError || task.message) && !task.busy && <p role="alert" className="mt-3 rounded-xl bg-up-soft px-4 py-3 text-sm text-up">{scanError || task.message}</p>}
-      {(account.error || snapshot?.kbError) && (
+      {(account.error || (snapshot?.kbError && !(account.live && account.live > snapshot.scannedAt))) && (
         <p role="alert" className="mt-3 rounded-xl bg-up-soft px-4 py-3 text-sm text-up">
           {account.error ? `KB 잔고를 못 읽어 마지막 값을 보여줍니다. ${account.error}` : `지난 분석에서 KB 연결 실패: ${snapshot?.kbError}`}
         </p>

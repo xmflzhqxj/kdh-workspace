@@ -7,7 +7,7 @@ import { KB_UNUSED, KB_USED } from "@/lib/kbapi";
 import type { Usage } from "@/lib/ai";
 import type { Alert, Snapshot, Trade } from "@/lib/types";
 import { ChevronLeft, Spinner } from "../icons";
-import { money, PhaseBar, registerFace, send, signed, subscribePush, tone, useTask, when, won } from "../shared";
+import { money, monthDay, PhaseBar, registerFace, send, signed, subscribePush, tone, useTask, when, won } from "../shared";
 
 interface Props {
   snapshot: Snapshot | null;
@@ -151,6 +151,18 @@ export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyC
                   <dt>국제 유가 WTI (4주)</dt>
                   <dd className="font-semibold">${snapshot.oil.value.toFixed(1)} <span className={tone(snapshot.oil.change)}>{signed(snapshot.oil.change, 1)}</span></dd>
                 </div>
+              )}
+              {snapshot.funds && (
+                <>
+                  <div className="flex justify-between gap-2">
+                    <dt>고객예탁금 ({monthDay(snapshot.funds.date)})</dt>
+                    <dd className="font-semibold">{(snapshot.funds.deposit / 1000).toFixed(1)}조 <span className={tone(snapshot.funds.depositDiff)}>{signed(snapshot.funds.depositDiff / 1000, 1).replace("%", "조")}</span></dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt>신용잔고</dt>
+                    <dd className="font-semibold">{(snapshot.funds.credit / 1000).toFixed(1)}조 <span className={tone(snapshot.funds.creditDiff)}>{signed(snapshot.funds.creditDiff / 1000, 1).replace("%", "조")}</span></dd>
+                  </div>
+                </>
               )}
               {snapshot.fx > 0 && <div className="flex justify-between gap-2"><dt>원/달러</dt><dd className="font-semibold">{won(snapshot.fx)}</dd></div>}
             </dl>

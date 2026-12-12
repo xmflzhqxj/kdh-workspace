@@ -96,10 +96,15 @@ export function classify(weeks: WeekBar[], c: Config) {
     const burst3 = burst && r.filter((x) => x >= c.volUp).length >= 2;
     const mom3 = mom >= c.volBurst && now >= c.volUp;
     stageNow = burst3 || mom3 ? 3 : burst || now >= c.volUp || (mom >= c.volRising && now >= c.volLow) ? 2 : 1;
+    // B3(매수)는 4주 평균이 평소의 b3Avg 배가 될 때까지 B2 에 둔다
+    const b3 = !up && now >= c.b3Avg;
+    if (!up && stageNow === 3 && !b3) stageNow = 2;
+    else if (b3) stageNow = 3;
     if (up !== wasUp || stageNow > stage) {
       const peak = r.indexOf(Math.max(...r));
-      since =
-        burst3 || (burst && !mom3)
+      since = b3
+        ? { week: weeks[k].w, vol: now, by: "level" }
+        : burst3 || (burst && !mom3)
           ? { week: weeks[k - 3 + peak].w, vol: r[peak], by: "burst" }
           : mom3 || now < c.volUp
             ? { week: weeks[k].w, vol: mom, by: "mom" }

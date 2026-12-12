@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { shown } from "@/lib/engine";
-import type { Item, Month, News, Position } from "@/lib/types";
+import type { Item, Month, News, Position, Holders, Phase } from "@/lib/types";
 import { money, monthDay, PhaseBar, send, signed, Timing, tone, when, won } from "./shared";
 import WeekCompare from "./WeekCompare";
 
@@ -92,6 +92,29 @@ export function NewsList({ news }: { news: News[] }) {
   );
 }
 
+/** 최근 4주 누가 사고팔았나. 지침 표의 소유자 방향과 견준다 */
+function HolderTable({ h, phase }: { h: Holders; phase: Phase }) {
+  const trend = Math.abs(h.person) < 1 ? null : h.person > 0 ? "늘어남" : "줄어듦";
+  const expected = phase === "A2" || phase === "A3" ? "늘어남" : phase[0] === "B" ? "줄어듦" : null;
+  return (
+    <div className="mt-3 border-t border-line pt-2">
+      <p className="text-xs text-muted">최근 4주 순매수 (거래량 대비, KB)</p>
+      <dl className="num mt-1 grid grid-cols-3 gap-2 text-sm">
+        {([["개인", h.person], ["외국인", h.foreign], ["기관", h.organ]] as const).map(([name, v]) => (
+          <div key={name}>
+            <dt className="text-xs text-muted">{name}</dt>
+            <dd className={`font-semibold ${tone(v)}`}>{signed(v, 1)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-1 text-xs leading-5 text-muted">
+        {trend ? `개인이 ${h.person > 0 ? "사서" : "팔아서"} 소유자가 ${trend === "늘어남" ? "늘어난" : "줄어든"} 것으로 봅니다(추정).` : "개인 매매가 작아 소유자 변화는 뚜렷하지 않습니다."}
+        {trend && expected && ` 지침 표 ${phase}의 "${expected}"과 ${trend === expected ? "맞습니다" : "어긋납니다"}.`}
+      </p>
+    </div>
+  );
+}
+
 function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
   const s = view.signal;
   const t = view.trend;
@@ -157,9 +180,10 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
               </p>
             )}
             {s.month && <MonthTable month={s.month} />}
+            {s.holders && <HolderTable h={s.holders} phase={s.phase} />}
             {s.ai && s.math && (
               <p className="mt-2 text-xs text-muted">
-                수학 계산 <b className="num">{s.math}</b> · AI 판단 <b className="num">{s.ai.phase}</b> · {s.ai.phase === s.math ? "일치" : s.phase === s.math ? "다름, 단계 숫자는 내려가지 않아 수학을 따름" : "다름, AI를 따름"}
+                수학 계산 <b className="num">{s.math}</b> · AI 판단 <b className="num">{s.ai.phase}</b> · {s.ai.phase === s.math ? "일치" : s.phase === s.math ? "다름, 지침에 따라 수학 판단을 따름" : "다름, AI를 따름"}
               </p>
             )}
           </div>
@@ -202,7 +226,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
         {t && <p className="text-sm leading-6"><b>{t.since}부터 {t.dir === "down" ? "하락장" : "상승장"}: {t.verdict}</b></p>}
         {!!view.cautions?.length && (
           <div>
-            <h3 className="text-sm font-bold">함께 확인 <span className="font-normal text-muted">(타이밍은 바꾸지 않습니다)</span></h3>
+            <h3 className="text-sm font-bold">함께 확인</h3>
             <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6">{view.cautions.map((c) => <li key={c}>{c}</li>)}</ul>
           </div>
         )}

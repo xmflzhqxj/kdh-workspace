@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 export interface Config {
-  volLow: number; volUp: number; volBurst: number; volRising: number; a1Weeks: number;
+  volLow: number; volUp: number; volBurst: number; volRising: number; a1Weeks: number; b3Avg: number;
   urgentSell: number; urgentBuy: number; rateMovePoint: number; oilMovePct: number; maxWeight: number; newsMinutes: number;
   eventHeadlines: number; spillDrop: number; spikeMove: number; reactionNews: number; reactionDrop: number;
   eventGood: string[]; eventBad: string[]; goodWords: string[]; badWords: string[]; majorWords: string[]; severeWords: string[];
