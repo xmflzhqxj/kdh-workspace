@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { kbSession } from "@/lib/kb";
 
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 /**
  * KB 잔고만 새로 읽는다. 화면은 저장해 둔 값을 먼저 그리고 이 값으로 바꾼다.

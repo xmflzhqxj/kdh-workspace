@@ -43,11 +43,13 @@ export async function kbToken() {
 export async function kbSession() {
   const { token } = await kbToken();
   let count = 0;
+  let dead = false; // 두 번 다 응답이 없으면 이 연결의 남은 호출은 바로 그만둔다 (서버 제한 60초)
   let queue: Promise<unknown> = Promise.resolve();
 
   function call(tr: Tr, dataBody: Record<string, string>): Promise<Body> {
     if (!READ_ONLY.includes(tr)) throw new Error(`허용되지 않은 TR: ${tr}`);
     const run = queue.then(async () => {
+      if (dead) throw new Error("KB 응답이 없어 이번에는 건너뜁니다");
       count++;
       // KB 응답이 늦거나 끊기면 한 번 더 보낸다 (조회만 하므로 다시 보내도 안전하다)
       const send = () =>
@@ -56,9 +58,14 @@ export async function kbSession() {
           headers: { "Content-Type": "application/json", appKey: process.env.KB_APP_KEY!, Authorization: `bearer ${token}` },
           body: JSON.stringify({ dataHeader: HEADER, dataBody }),
           cache: "no-store",
-          signal: AbortSignal.timeout(12000),
+          signal: AbortSignal.timeout(9000),
         });
-      const res = await send().catch(() => new Promise((r) => setTimeout(r, 700)).then(send));
+      const res = await send()
+        .catch(() => new Promise((r) => setTimeout(r, 700)).then(send))
+        .catch((e) => {
+          dead = true;
+          throw e;
+        });
       const json = await res.json().catch(() => null);
       // HTTP 200 이어도 processFlag B 는 업무 오류다
       if (!res.ok || !json?.dataBody || json.dataHeader?.processFlag === "B") {
