@@ -199,6 +199,9 @@ function phaseWhy(s: Signal, c: Config) {
   return `${head}이며, ${cause} 뒤 ${still ? `${still} ` : `${flow} 흐름이 이어져 `}${tail}.`;
 }
 
+/** AI 의 문장 앞에 붙이는 실제 수치 (지침 5번) */
+const measured = (s: Signal) => (s.month ? `최근 한 달(${md(s.month.from)}~${md(s.month.to)}) 주가 ${rate(s.month.change)}, 거래량 전 달의 ${s.month.vol.toFixed(2)}배. ` : "");
+
 /** 그 회사의 중대한 문제. ETF 의 뉴스는 시장 전체 검색이라 남의 회사 일이 섞이므로 보지 않는다. */
 export function severeNews(item: Facts, c: Config) {
   if (kindOf(item.name) === "etf" && !isCompany(item.name)) return undefined;
@@ -248,8 +251,8 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
       : make("기다림", "X-BAD-HOLD", "단계(B1)는 매도지만 악재에도 내리지 않아 팔지 않고 기다립니다.");
   }
 
-  if (s.ai && s.math && s.ai.phase !== s.math) {
-    return make(s.action, `AI-${s.phase}`, `${s.ai.reason} (수학 계산 ${s.math}, AI 판단 ${s.phase}: AI 판단을 따릅니다)`);
+  if (s.ai && s.math && s.phase !== s.math) {
+    return make(s.action, `AI-${s.phase}`, `${measured(s)}${s.ai.reason} (수학 계산 ${s.math}, AI 판단 ${s.phase}: AI 판단을 따릅니다)`);
   }
   return make(s.action, `C-${s.phase}`, phaseWhy(s, c));
 }

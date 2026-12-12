@@ -16,6 +16,7 @@ import { kindOf, top10 } from "./universe";
 const INDICES = [["^KS11", "코스피"], ["^GSPC", "S&P500"], ["^IXIC", "나스닥"]] as const;
 const MACRO = ["기준금리 결정", "전쟁 휴전 증시", "정부 정책 발표 증시", "국제 유가 증시"];
 const HOUR = 3600e3;
+const RULE = 2; // 판정 규칙을 바꾸면 올린다. 그때 달라진 타이밍은 시장 알림이 아니라 정정 한 건으로 묶는다
 const BUDGET = 20; // 한 번에 차트를 새로 읽는 관심·Top10 종목 수
 const NEWS_BUDGET = 6;
 
@@ -221,6 +222,8 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   // 8) 알림 기록: 처음 들어설 때 한 번, 다음 주에 한 번 더, 풀리면 "지켜보기"
   const time = stamp();
   const told = (await db.get<Record<string, Told>>("signals")) ?? {};
+  const corrected = (await db.get<number>("rule")) !== RULE;
+  const fixed: string[] = [];
   const alerts: { item: Item; key: string; title: string; line: string }[] = [];
   const first: Item[] = [];
   const switched: string[] = []; // AI 판단이 처음 붙어 타이밍이 달라진 종목
@@ -238,7 +241,10 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       if (timing) first.push(i);
     } else if (before.owned && !mine) {
       told[i.symbol] = next; // 다 판 종목: 조용히 새로 시작
-    } else if (cross.first.has(i.symbol) && before.action !== action && s.ai && s.ai.phase !== s.math) {
+    } else if (corrected && before.action !== action) {
+      told[i.symbol] = next;
+      fixed.push(`${i.name} ${before.action} → ${action}`);
+    } else if (cross.first.has(i.symbol) && before.action !== action && s.ai && s.phase !== s.math) {
       told[i.symbol] = next; // 시장이 아니라 판정 방식이 바뀐 것: 종목마다 알리지 않고 한 번에 묶는다
       switched.push(`${i.name} ${before.action} → ${action}`);
     } else if (timing && before.action !== action) {
@@ -285,6 +291,12 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   if (switched.length) {
     const title = `AI 교차 판단으로 타이밍이 바뀐 종목 ${switched.length}개`;
     const { added } = await db.addAlert(`ai-on:${today()}:${switched.length}`, title, `${time} · 시장이 움직인 것이 아니라 AI 판단을 처음 적용한 결과입니다\n${switched.join("\n")}`);
+    if (added) sent.push({ market: null, title });
+  }
+
+  if (fixed.length) {
+    const title = `판단을 바로잡아 타이밍이 바뀐 종목 ${fixed.length}개`;
+    const { added } = await db.addAlert(`rule:${RULE}`, title, `${time} · 시장이 움직인 것이 아니라, 단계 숫자는 내려가지 않는다는 지침을 AI 판단에도 적용한 결과입니다\n${fixed.join("\n")}`);
     if (added) sent.push({ market: null, title });
   }
 
@@ -337,6 +349,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   await db.set("scanned_at", snapshot.scannedAt); // 화면이 바뀐 때만 다시 가져오게
   await db.set("trend", nextTrends);
   await db.set("signals", told);
+  await db.set("rule", RULE);
 
   // 11) 푸시: 국내·미국 마감 1시간 전에 한 번씩
   let pending = [...((await db.get<Pending[]>("outbox")) ?? []), ...sent];

@@ -159,7 +159,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
             {s.month && <MonthTable month={s.month} />}
             {s.ai && s.math && (
               <p className="mt-2 text-xs text-muted">
-                수학 계산 <b className="num">{s.math}</b> · AI 판단 <b className="num">{s.ai.phase}</b> · {s.ai.phase === s.math ? "일치" : "다름, AI를 따름"}
+                수학 계산 <b className="num">{s.math}</b> · AI 판단 <b className="num">{s.ai.phase}</b> · {s.ai.phase === s.math ? "일치" : s.phase === s.math ? "다름, 단계 숫자는 내려가지 않아 수학을 따름" : "다름, AI를 따름"}
               </p>
             )}
           </div>

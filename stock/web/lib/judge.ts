@@ -90,7 +90,9 @@ ${JSON.stringify(list)}`;
 export function apply(signal: Signal, ai: AiCall | undefined, c: Config): Signal {
   const math = signal.math ?? signal.phase;
   const mine = ai && ai.week === signal.week ? ai : undefined;
-  const phase = mine?.phase ?? math;
+  // [지침 4번] 한 방향 안에서 숫자는 내려오지 않는다. AI 는 지난 단계를 모르고 지금 거래량만 보므로 여기서 지킨다
+  let phase = mine?.phase ?? math;
+  for (const floor of [math, mine?.before]) if (floor && floor[0] === phase[0] && floor > phase) phase = floor;
   // 수학과 다른 A1 은 AI 가 2주 연속 A1 일 때만 매수로 본다
   const weeksIn = phase === math ? signal.weeksIn : mine?.before === phase ? c.a1Weeks : 1;
   return { ...signal, math, phase, ai: mine && { phase: mine.phase, reason: mine.reason }, action: actionFor(phase, weeksIn, c) };

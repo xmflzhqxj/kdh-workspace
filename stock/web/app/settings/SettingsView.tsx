@@ -157,7 +157,7 @@ export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyC
           </Card>
         )}
 
-        <Card title="AI 교차 판단" desc="수학 계산과 AI(무료 Gemini)가 따로 단계를 정하고, 다르면 AI를 따릅니다.">
+        <Card title="AI 교차 판단" desc="수학 계산과 AI(무료 Gemini)가 따로 단계를 정하고, 다르면 AI를 따릅니다. 같은 방향에서는 단계 숫자가 내려가지 않습니다.">
           <p className="text-sm leading-6">
             {ai ? <b>켜져 있습니다.</b> : <><b>꺼져 있습니다.</b> Gemini API 키를 넣으면 켜집니다. 지금은 수학 계산만 씁니다.</>}
           </p>
