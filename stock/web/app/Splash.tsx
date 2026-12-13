@@ -1,0 +1,134 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { estimate, expectedMs, recordMs } from "./LoadBar";
+
+/**
+ * 앱을 켤 때의 대기 화면. 네이티브 앱의 부트스플래시 방식(expo-splash-screen 의 preventAutoHide → hide):
+ * 첫 HTML 부터 덮고 있다가 "준비됐다"는 신호(appReady)를 받으면 진행률을 100%로 채우고 걷힌다.
+ * layout 에 있어 화면이 바뀌어도 다시 뜨지 않고, 첫 화면(/)으로 앱을 켤 때만 보인다.
+ */
+const CAP = 8000; // KB 가 늦어도 이때는 저장해 둔 값으로 홈을 연다
+const NAVY = "#031d38";
+const CANDLES = [
+  // [심지 위, 몸통 위, 몸통 높이, 심지 아래, 상승]
+  [70, 82, 26, 118, false],
+  [58, 68, 34, 110, true],
+  [62, 72, 20, 100, false],
+  [36, 48, 38, 94, true],
+  [28, 36, 30, 76, true],
+  [6, 16, 44, 70, true],
+] as const;
+
+let ready = false;
+const listeners = new Set<() => void>();
+/** 홈 화면에 보여줄 값이 준비되면 부른다 (여러 번 불러도 된다) */
+export function appReady() {
+  ready = true;
+  listeners.forEach((f) => f());
+}
+
+export default function Splash() {
+  const path = usePathname();
+  const [state, setState] = useState<"loading" | "done" | "gone">(() => (path === "/" ? "loading" : "gone"));
+  const [now, setNow] = useState<{ value: number; elapsed: number; expected: number } | null>(null);
+  const finish = useRef(() => {});
+
+  useEffect(() => {
+    if (path !== "/") return;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const color = meta?.getAttribute("content");
+    meta?.setAttribute("content", NAVY);
+    const expected = expectedMs("launch", 4000);
+    let over = false;
+    let hide: ReturnType<typeof setTimeout>;
+    finish.current = () => {
+      if (over) return;
+      over = true;
+      clearInterval(timer);
+      listeners.delete(finish.current);
+      recordMs("launch", performance.now());
+      setState((s) => (s === "gone" ? s : "done"));
+      // 100%가 눈에 보인 뒤에 걷는다
+      hide = setTimeout(() => {
+        if (color) meta?.setAttribute("content", color);
+        setState("gone");
+      }, 550);
+    };
+    const tick = () => {
+      // performance.now() 는 앱을 연 순간부터라 서버가 화면을 만드는 시간도 들어간다
+      const elapsed = performance.now();
+      if (elapsed >= CAP) return finish.current();
+      // 앱 코드가 붙기 전 CSS 로 차던 만큼보다 뒤로 가지 않게 한다
+      const boot = 0.3 * (1 - Math.pow(1 - Math.min(elapsed / 2000, 1), 3));
+      setNow({ value: Math.max(boot, estimate(elapsed, expected)), elapsed, expected });
+    };
+    const timer = setInterval(tick, 100);
+    listeners.add(finish.current);
+    if (ready) finish.current();
+    else tick();
+    return () => {
+      clearInterval(timer);
+      clearTimeout(hide);
+      listeners.delete(finish.current);
+    };
+  }, []); // 앱을 켤 때 한 번만
+
+  // 대기 화면을 보는 중에 다른 화면으로 가면 바로 치운다
+  if (state === "gone" || path !== "/") return null;
+  const done = state === "done";
+  const percent = done ? 100 : now ? Math.round(now.value * 100) : null;
+  const slow = !done && !!now && now.elapsed > Math.min(now.expected + 2500, 5000);
+  const status = done ? "다 됐습니다" : !now ? "앱을 여는 중" : slow ? "평소보다 오래 걸리고 있어요" : "KB 잔고를 가져오는 중";
+
+  return (
+    <div
+      data-splash
+      className={`splash fixed inset-0 z-50 flex touch-none flex-col items-center px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] text-center text-white transition-opacity delay-300 duration-200 ease-out ${done ? "pointer-events-none opacity-0" : "opacity-100"}`}
+      style={{ background: NAVY }}
+    >
+      <p className="mt-[8dvh] text-[2rem] font-extrabold leading-[1.3] tracking-[-0.03em]">
+        사고팔 타이밍,
+        <br />
+        <span className="text-[#ffc21a]">주식 알리미</span>가
+        <br />
+        먼저 살펴봅니다
+      </p>
+
+      <svg viewBox="0 0 216 124" className="my-auto h-auto w-full max-w-64" aria-hidden="true">
+        {CANDLES.map(([top, body, height, bottom, up], i) => (
+          <g key={i} className={`motion-safe:animate-candle ${up ? "text-[#ff5a4f]" : "text-[#4d9bff]"}`} style={{ animationDelay: `${i * 90}ms` }} fill="currentColor">
+            <rect x={i * 36 + 16} y={top} width="3" height={bottom - top} rx="1.5" />
+            <rect x={i * 36 + 7} y={body} width="21" height={height} rx="4" />
+          </g>
+        ))}
+      </svg>
+
+      <div className="w-full max-w-sm">
+        <div className="flex min-h-11 items-center justify-center">
+          {slow ? (
+            <button type="button" className="btn !bg-white/15 text-white" onClick={() => finish.current()}>저장된 값으로 바로 보기</button>
+          ) : (
+            <p className="text-sm text-white/75">알림은 평일 장 마감 1시간 전에 옵니다.</p>
+          )}
+        </div>
+        <div className="mt-4 flex items-baseline justify-between gap-3 text-sm">
+          <p role="status" className="truncate font-semibold">{status}</p>
+          <span className="num shrink-0 font-bold">{percent === null ? "" : `${percent}%`}</span>
+        </div>
+        <div role="progressbar" aria-label="앱 여는 중 (예상 진행)" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined} className="mt-2 h-2 overflow-hidden rounded-full bg-white/20">
+          <div
+            className={`h-full w-full origin-left rounded-full bg-white ${percent === null ? "animate-boot" : "transition-transform duration-200 ease-out"}`}
+            style={percent === null ? undefined : { transform: `scaleX(${percent / 100})` }}
+          />
+        </div>
+      </div>
+
+      <p className="mt-8 flex items-center gap-2 text-base font-bold">
+        <img src="/icon-192.png" alt="" width={28} height={28} className="rounded-lg" />
+        주식 알리미
+      </p>
+    </div>
+  );
+}

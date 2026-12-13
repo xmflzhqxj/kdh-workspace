@@ -1,4 +1,5 @@
 import { opinion } from "./ai";
+import { headline } from "./brief";
 import { db } from "./db";
 import { compose, due, exchangeOf, openToday, type Pending } from "./digest";
 import { countryOf, decide, severeNews, shown } from "./engine";
@@ -241,7 +242,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   const time = stamp();
   const told = (await db.get<Record<string, Told>>("signals")) ?? {};
   const fixed: string[] = [];
-  const alerts: { item: Item; key: string; title: string; line: string }[] = [];
+  const alerts: { item: Item; key: string; note?: string; line: string }[] = [];
   const first: Item[] = [];
   const switched: string[] = []; // AI 판단이 처음 붙어 타이밍이 달라진 종목
   for (const i of items) {
@@ -266,7 +267,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       switched.push(`${i.name} ${before.action} → ${action}`);
     } else if (timing && before.action !== action) {
       told[i.symbol] = next;
-      alerts.push({ item: i, key: `${i.symbol}:${action}:${s.week}`, title: `${action}타이밍 · ${i.name}`, line: i.call.why });
+      alerts.push({ item: i, key: `${i.symbol}:${action}:${s.week}`, line: i.call.why });
     } else if (timing && s.week > before.week && !before.followed) {
       told[i.symbol] = { ...before, owned: mine, followed: true };
       const move = (s.price / before.price - 1) * 100;
@@ -274,10 +275,10 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
         action === "매도"
           ? move < 0 ? "더 내렸고 단계도 그대로라 매도타이밍이 이어집니다" : "가격은 버텼지만 단계는 아직 매도 쪽입니다"
           : move > 0 ? "오르기 시작했고 판단은 그대로입니다" : "아직 싸지만 판단은 그대로 매수입니다";
-      alerts.push({ item: i, key: `${i.symbol}:follow:${s.week}`, title: `한 주 뒤에도 ${action}타이밍 · ${i.name}`, line: `첫 알림 뒤 ${signed(move)}. ${note}` });
+      alerts.push({ item: i, key: `${i.symbol}:follow:${s.week}`, note: "한 주 뒤에도", line: `첫 알림 뒤 ${signed(move)}. ${note}` });
     } else if (!timing && (before.action === "매수" || before.action === "매도")) {
       told[i.symbol] = next;
-      alerts.push({ item: i, key: `${i.symbol}:watch:${s.week}`, title: `지금은 지켜보기 · ${i.name}`, line: `${before.action}타이밍이 끝났습니다. ${i.call.why}` });
+      alerts.push({ item: i, key: `${i.symbol}:watch:${s.week}`, note: `${before.action} 끝`, line: `${before.action}타이밍이 끝났습니다. ${i.call.why}` });
     } else {
       told[i.symbol] = { ...before, owned: mine, action };
     }
@@ -296,13 +297,14 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
 
   const sent: Pending[] = []; // 이번 분석에서 새로 생긴 것. 푸시는 마감 1시간 전에 모아 보낸다
   if (first.length) {
-    const lines = first.map((i) => `${i.name} ${shown(i.call!.action, i.qty > 0)}타이밍 (${i.signal!.phase})`);
+    const lines = first.map((i) => headline(i, items));
     const { added } = await db.addAlert(`first:${first.map((i) => i.symbol).join(",")}`, `지금 타이밍인 종목 ${first.length}개`, `${time}\n${lines.join("\n")}`);
-    if (added) sent.push({ market: null, title: `지금 타이밍인 종목 ${first.length}개` });
+    if (added) sent.push(...first.map((i) => ({ market: exchangeOf(i.market), title: headline(i, items), symbol: i.symbol })));
   }
   for (const e of alerts) {
-    const { added } = await db.addAlert(e.key, e.title, `${time} · ${e.line}\n${detail(e.item)}`);
-    if (added) sent.push({ market: exchangeOf(e.item.market), title: e.title });
+    const title = `${headline(e.item, items)}${e.note ? ` (${e.note})` : ""}`;
+    const { added } = await db.addAlert(e.key, title, `${time} · ${e.line}\n${detail(e.item)}`);
+    if (added) sent.push({ market: exchangeOf(e.item.market), title, symbol: e.item.symbol });
   }
 
   if (switched.length) {
@@ -340,9 +342,9 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     i.trend = t;
     if (before && before.dir === t.dir && before.verdict === t.verdict) continue;
     if (!before && !t.verdict.includes("팔지")) continue; // 처음 보는 종목의 인내·유지는 화면에만
-    const title = `${dir === "down" ? "하락장" : "상승장"} · ${t.verdict} · ${i.name}`;
+    const title = `${headline(i, items)} · ${dir === "down" ? "하락장" : "상승장"} ${t.verdict}`;
     const { added } = await db.addAlert(`trend:${i.symbol}:${t.dir}:${t.verdict}:${t.since}`, title, `${time}\n${detail(i)}\n${strategy.rules[t.rule] ?? ""}`);
-    if (added) sent.push({ market: exchangeOf(i.market), title });
+    if (added) sent.push({ market: exchangeOf(i.market), title, symbol: i.symbol });
   }
 
   const snapshot: Snapshot = {

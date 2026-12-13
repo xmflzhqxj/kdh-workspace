@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#f1efec",
+    background_color: "#031d38", // 대기 화면(Splash)과 같은 색
     theme_color: "#f1efec",
     icons: [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png" },

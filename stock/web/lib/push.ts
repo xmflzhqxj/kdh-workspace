@@ -21,7 +21,7 @@ export async function sendPush(origin: string, msg: { title: string; body: strin
   await Promise.all(
     subs.map(async (s) => {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(msg), { TTL: 86400 });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(msg), { TTL: 86400, urgency: "high" });
         sent++;
       } catch (e) {
         const status = (e as { statusCode?: number }).statusCode;

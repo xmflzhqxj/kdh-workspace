@@ -97,7 +97,7 @@ export function apply(signal: Signal, ai: AiCall | undefined, c: Config): Signal
   if (phase === "B3" && math !== "B3") phase = "B2"; // 매수가 걸린 B3 는 보수적으로: AI 만으로는 올리지 않는다
   // 수학과 다른 A1 은 AI 가 2주 연속 A1 일 때만 매수로 본다
   const weeksIn = phase === math ? signal.weeksIn : mine?.before === phase ? c.a1Weeks : 1;
-  return { ...signal, math, phase, ai: mine && { phase: mine.phase, reason: mine.reason }, action: actionFor(phase, weeksIn, c) };
+  return { ...signal, math, phase, ai: mine && { phase: mine.phase, reason: mine.reason, before: mine.before }, action: actionFor(phase, weeksIn, c) };
 }
 
 /**

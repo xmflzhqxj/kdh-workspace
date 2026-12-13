@@ -2,7 +2,7 @@
  * 푸시는 장이 닫히기 1시간 전에 국내·미국 한 번씩만 보낸다. 분석은 그 사이에도 계속 돌고 바뀐 것은 모아 둔다.
  * 국내장(일본 종목 포함) 15:30 마감 → 14:30, 미국장 뉴욕 16:00 마감 → 15:00(한국 새벽 5시, 서머타임에는 4시).
  */
-import { shown } from "./engine";
+import { actionOf, headline } from "./brief";
 import type { Item } from "./types";
 
 export type Exchange = "KR" | "US";
@@ -10,6 +10,7 @@ export type Exchange = "KR" | "US";
 export interface Pending {
   market: Exchange | null; // null: 시장과 무관(금리 등). 먼저 오는 알림에 싣는다
   title: string;
+  symbol?: string; // 종목 알림이면 보낼 때 그 종목의 지금 상태로 줄을 만든다
 }
 
 const ZONE = {
@@ -37,17 +38,31 @@ export function due(at = Date.now()) {
   return null;
 }
 
-/** 그 시장의 알림 한 건. 바뀐 것을 먼저, 그다음 보유 종목의 지금 타이밍 */
+const LINES = 8; // 펼치지 않아도 중요한 것부터 보이게
+
+/** 그 시장의 알림 한 건. 제목은 할 일 개수, 본문은 보유 매도 → 보유 매수 → 새로 바뀐 것 */
 export function compose(market: Exchange, pending: Pending[], items: Item[]) {
-  const changed = pending.filter((p) => p.market === market || p.market === null).map((p) => p.title);
-  const held = items.filter((i) => i.qty > 0 && i.call && exchangeOf(i.market) === market);
-  const names = (a: string) => held.filter((i) => shown(i.call!.action, true) === a).map((i) => i.name);
-  const lines = [changed.length ? `바뀐 것 ${changed.length}건` : "바뀐 타이밍 없음", ...changed.slice(0, 5)];
-  if (changed.length > 5) lines.push(`그 밖 ${changed.length - 5}건은 앱에서 확인하세요`);
-  for (const a of ["매도", "매수"]) if (names(a).length) lines.push(`보유 ${a}: ${names(a).join(", ")}`);
-  const rest = held.length - names("매도").length - names("매수").length;
-  if (rest) lines.push(`보유 그대로 ${rest}개`);
-  return { title: `${ZONE[market].label} 마감 1시간 전`, body: lines.join("\n") };
+  const mine = pending.filter((p) => p.market === market || p.market === null);
+  const changed = new Set(mine.map((p) => p.symbol));
+  const rank = (i: Item) => (i.qty > 0 ? 0 : 10) + { 매도: 0, 매수: 1, 보유: 2, 기다림: 3 }[actionOf(i)!];
+  // 보유 종목은 지금 매수·매도인 것 전부, 그 밖에는 새로 바뀐 것만
+  const list = items
+    .filter((i) => actionOf(i) && exchangeOf(i.market) === market)
+    .filter((i) => changed.has(i.symbol) || (i.qty > 0 && (actionOf(i) === "매도" || actionOf(i) === "매수")))
+    .sort((a, b) => rank(a) - rank(b));
+  const lines = list.map((i) => {
+    const warn = i.trend?.verdict.includes("팔지") ? " · ⚠팔지 검토" : "";
+    return `${headline(i, items)}${warn}${i.qty > 0 ? "" : " (관심)"}${changed.has(i.symbol) ? " · 새로" : ""}`;
+  });
+  lines.push(...mine.filter((p) => !p.symbol).map((p) => p.title));
+  const held = items.filter((i) => i.qty > 0 && actionOf(i) && exchangeOf(i.market) === market);
+  const todo = (a: string) => list.filter((i) => actionOf(i) === a).length;
+  const rest = held.filter((i) => !list.includes(i)).length;
+  const body = lines.slice(0, LINES);
+  if (lines.length > LINES) body.push(`외 ${lines.length - LINES}건은 앱에서`);
+  if (rest) body.push(`나머지 보유 ${rest}개는 그대로`);
+  const count = [todo("매도") && `매도 ${todo("매도")}`, todo("매수") && `매수 ${todo("매수")}`].filter(Boolean).join(" · ");
+  return { title: `${count || "할 일 없음"} | ${ZONE[market].label} 1시간 전`, body: body.join("\n") || "바뀐 타이밍이 없습니다." };
 }
 
 /** 평일 휴장일인지: 지수의 마지막 체결 날짜가 오늘인지 본다. 못 읽으면 열린 날로 본다 */

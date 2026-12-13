@@ -17,23 +17,27 @@ const history = (kind: string): number[] => {
 };
 export const recordMs = (kind: string, ms: number) => localStorage.setItem(key(kind), JSON.stringify([...history(kind), Math.round(ms)].slice(-5)));
 
+export function expectedMs(kind: string, fallback: number) {
+  const past = history(kind).sort((a, b) => a - b);
+  return past[Math.floor(past.length / 2)] ?? fallback;
+}
+
+/** 90%까지는 예상 시간에 맞춰 차고, 늦어지면 아주 천천히 */
+export const estimate = (elapsed: number, expected: number) =>
+  elapsed < expected ? 0.9 * (1 - Math.pow(1 - elapsed / expected, 1.6)) : 0.9 + 0.08 * (1 - Math.exp(-(elapsed - expected) / 6000));
+
 export default function LoadBar({ kind, label, fallback }: { kind: string; label: string; fallback: number }) {
   const start = useRef(0);
   const [now, setNow] = useState<{ elapsed: number; expected: number } | null>(null);
 
   useEffect(() => {
     start.current = performance.now();
-    const past = history(kind).sort((a, b) => a - b);
-    const expected = past[Math.floor(past.length / 2)] ?? fallback;
+    const expected = expectedMs(kind, fallback);
     const id = setInterval(() => setNow({ elapsed: performance.now() - start.current, expected }), 100);
     return () => clearInterval(id);
   }, [kind, fallback]);
 
-  const value = !now
-    ? null
-    : now.elapsed < now.expected
-      ? 0.9 * (1 - Math.pow(1 - now.elapsed / now.expected, 1.6))
-      : 0.9 + 0.08 * (1 - Math.exp(-(now.elapsed - now.expected) / 6000));
+  const value = now ? estimate(now.elapsed, now.expected) : null;
   const remain = now ? Math.ceil((now.expected - now.elapsed) / 1000) : 0;
   const slow = now && now.elapsed > now.expected + 4000;
 

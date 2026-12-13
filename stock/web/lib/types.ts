@@ -91,7 +91,7 @@ export interface Signal {
   flow: "up" | "down" | null; // 4주 중 3주 이상 같은 방향
   month?: Month;
   math?: Phase; // 수학 계산 단계 (AI 판단을 적용해도 남긴다)
-  ai?: { phase: Phase; reason: string };
+  ai?: { before?: Phase; phase: Phase; reason: string };
   holders?: Holders;
 }
 

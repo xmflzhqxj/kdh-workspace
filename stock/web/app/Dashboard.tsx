@@ -9,6 +9,7 @@ import { RotateCw, Settings as Gear, Spinner } from "./icons";
 import LoadBar, { recordMs } from "./LoadBar";
 import { action, List, order, type View } from "./Row";
 import { registerFace, send, signed, subscribePush, Timing, tone, useTask, when, won } from "./shared";
+import { appReady } from "./Splash";
 import Tabs from "./Tabs";
 
 export interface Thresholds {
@@ -150,6 +151,8 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       setAccount(await send("/api/positions"));
     } catch (e) {
       setAccount((a) => ({ ...a, live: null, error: (e as Error).message }));
+    } finally {
+      appReady(); // 대기 화면을 걷는다 (못 읽었으면 저장해 둔 값과 안내를 보여준다)
     }
   }, []);
 
@@ -207,7 +210,8 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     let start: { x: number; y: number } | null = null;
     let dist = 0;
     const onStart = (e: TouchEvent) => {
-      start = window.scrollY <= 0 && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+      // 대기 화면 위에서 당긴 것은 무시한다
+      start = !(e.target as Element).closest("[data-splash]") && window.scrollY <= 0 && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
       dist = 0;
     };
     const onMove = (e: TouchEvent) => {

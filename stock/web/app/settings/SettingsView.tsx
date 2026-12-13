@@ -86,7 +86,7 @@ export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyC
           <p role="status" className="flex items-center gap-2 rounded-xl bg-card px-4 py-3 text-sm font-medium shadow-card">{busy && <Spinner />}{message}</p>
         )}
 
-        <Card title="로그인과 알림" desc="알림은 국내장과 미국장이 닫히기 1시간 전에 한 번씩 옵니다. 로그인은 1년에 한 번입니다.">
+        <Card title="로그인과 알림" desc="알림은 평일에만, 장이 닫히기 1시간 전에 옵니다. 국내장 오후 2:30, 미국장 새벽 5:00(서머타임에는 4:00). 로그인은 1년에 한 번입니다.">
           <button className={`${wide} !bg-primary text-white`} disabled={busy} onClick={() => run(async () => { const r = await registerFace(); router.refresh(); return r; })}>
             Face ID 등록{passkeyCount ? ` (${passkeyCount}개 됨)` : ""}
           </button>
@@ -101,6 +101,19 @@ export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyC
           >
             테스트 알림
           </button>
+          <button
+            className={wide}
+            disabled={busy}
+            onClick={() => run(async () => {
+              const r = await send("/api/push/test?later=1");
+              return r.devices ? "20초 뒤에 보냅니다. 지금 화면을 잠그고 기다려 주세요." : "알림을 받는 기기가 없습니다. 먼저 '알림 받기'를 눌러 주세요.";
+            })}
+          >
+            잠금 화면 알림 시험 (20초 뒤)
+          </button>
+          <p className="text-xs leading-5 text-muted">
+            화면이 잠겨 있어도 알림은 옵니다. 다만 무음이면 소리가 나지 않고, 수면·방해금지 같은 집중 모드에서는 가려집니다. 아이폰 설정 → 알림 → 주식에서 잠금 화면과 사운드를 켜고, 설정 → 집중 모드 → 수면 → 앱에 주식을 허용해 주세요.
+          </p>
         </Card>
 
         {!!snapshot?.events?.length && (

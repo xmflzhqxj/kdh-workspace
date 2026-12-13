@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Guard } from "./Guard";
 import "./globals.css";
+import Splash from "./Splash";
 
 export const metadata: Metadata = {
   title: "주식 알리미",
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-dvh">
         <Guard />
+        <Splash />
         {children}
       </body>
     </html>

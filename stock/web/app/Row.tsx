@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { stayed } from "@/lib/brief";
 import { shown } from "@/lib/engine";
 import type { Item, Month, News, Position, Holders } from "@/lib/types";
 import { money, monthDay, PhaseBar, send, signed, Timing, tone, when, won } from "./shared";
@@ -121,6 +122,8 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
   const act = action(view);
   const price = view.price ?? s?.price ?? null;
   const pnl = owned && view.costKrw > 0 ? (view.valueKrw / view.costKrw - 1) * 100 : null;
+  const gain = view.valueKrw - view.costKrw;
+  const qty = view.qty.toLocaleString("ko-KR", { maximumFractionDigits: 6 });
   const [lazy, setLazy] = useState<{ news?: News[]; error?: string } | null>(null);
   const news = view.newsAt ? (view.news ?? []) : lazy?.news;
   const week = s?.weeks[s.weeks.length - 1];
@@ -136,16 +139,18 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
         send(`/api/news?q=${encodeURIComponent(view.name)}`, undefined, "GET").then(setLazy, (err: Error) => setLazy({ error: err.message }));
       }}
     >
-      <summary className="flex min-h-[4.25rem] items-center gap-2.5 px-3.5 py-2.5">
+      <summary className="flex min-h-[4.25rem] flex-wrap items-center gap-x-2.5 gap-y-2 px-3.5 py-2.5">
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 text-[0.9375rem] font-semibold leading-5">
             {view.rank != null && <span className="num mr-1.5 text-muted">{view.rank}</span>}
             {view.name}
           </span>
-          <span className="num block truncate text-xs text-muted">
-            {price == null ? (view.error ? "시세 조회 실패" : "분석 전") : money(price, view.market)}
-            {pnl != null ? <b className={`ml-1.5 ${tone(pnl)}`}>수익 {signed(pnl, 1)}</b> : s ? <span className={`ml-1.5 ${tone(s.day)}`}>{signed(s.day)}</span> : null}
-          </span>
+          {!owned && (
+            <span className="num block truncate text-xs text-muted">
+              {price == null ? (view.error ? "시세 조회 실패" : "분석 전") : money(price, view.market)}
+              {s && <span className={`ml-1.5 ${tone(s.day)}`}>{signed(s.day)}</span>}
+            </span>
+          )}
           {(t || heavy) && (
             <span className={`block text-xs font-semibold ${heavy ? "text-ink" : t!.dir === "down" ? "text-down" : "text-up"}`}>
               {heavy ? "⚠ 중대한 뉴스 확인" : `${t!.dir === "down" ? "하락장" : "상승장"} · ${t!.verdict}`}
@@ -163,6 +168,20 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
             <span className="text-xs text-muted">분석 대기</span>
           )}
         </span>
+        {owned && (
+          <span className="num flex basis-full flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-xl bg-soft px-3 py-2">
+            <span>
+              <span className="block text-xs text-muted">1주 현재가</span>
+              <span className="block text-[1.0625rem] font-semibold leading-6">{price == null ? "-" : money(price, view.market)}</span>
+              {s && <span className={`block text-xs ${tone(s.day)}`}>전일 {signed(s.day)}</span>}
+            </span>
+            <span className="ml-auto text-right">
+              <span className="block text-xs text-muted">내 주식 {qty}주 평가</span>
+              <span className="block text-[1.0625rem] font-bold leading-6">{won(view.valueKrw)}</span>
+              {pnl != null && <span className={`block text-xs font-semibold ${tone(gain)}`}>{gain > 0 ? "+" : ""}{won(gain)} ({signed(pnl, 1)})</span>}
+            </span>
+          </span>
+        )}
       </summary>
 
       <div className="space-y-4 px-3.5 pb-5 pt-1">
@@ -201,7 +220,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
             <div>
               <p className="text-sm leading-6">
                 <b>최근 1주({monthDay(week.w)} 주) 거래량은 평소의 <span className="num">{week.vol.toFixed(1)}</span>배</b>
-                <span className="block text-xs text-muted">평소 = 최근 1년 주간 거래량의 중앙값. {s.phase} 단계가 {s.weeksIn}주째입니다.</span>
+                <span className="block text-xs text-muted">평소 = 최근 1년 주간 거래량의 중앙값. 지금 {s.phase} 단계 · {stayed(s)}.</span>
               </p>
               <table className="num mt-2 w-full text-right text-sm">
                 <thead className="text-xs text-muted">
@@ -231,7 +250,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
         )}
         {owned && (
           <dl className="num grid grid-cols-3 gap-x-3 text-sm">
-            <div><dt className="text-xs text-muted">수량</dt><dd className="font-semibold">{view.qty.toLocaleString("ko-KR", { maximumFractionDigits: 6 })}</dd></div>
+            <div><dt className="text-xs text-muted">수량</dt><dd className="font-semibold">{qty}</dd></div>
             <div><dt className="text-xs text-muted">매입 평균가</dt><dd className="font-semibold">{view.avgPrice ? money(view.avgPrice, view.market) : "-"}</dd></div>
             <div><dt className="text-xs text-muted">평가금액</dt><dd className="font-semibold">{won(view.valueKrw)}</dd></div>
           </dl>
