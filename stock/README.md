@@ -7,7 +7,8 @@
 stock/
 ├─ web/                Next.js 16 + Tailwind 4 (Vercel 프로젝트 kdh-stock)
 │  ├─ STRATEGY.md      투자 지침 + 판단 기준 숫자 (분석할 때마다 읽음)
-│  ├─ lib/             engine(판단) · scan · market · news · push · kb
+│  ├─ lib/             engine(판단) · story(변천사) · scan · market · news · push · kb
+│  ├─ research/        판단 기준 숫자를 정한 비교 (STRATEGY.md 3장)
 │  └─ app/             화면과 API
 ├─ supabase/            schema.sql(테이블·stock_call), cron.sql(예약)
 └─ docs/               KB API 정리 (KB_API.md)
@@ -19,7 +20,7 @@ stock/
 |---|---|---|
 | 보유 수량·평균가·평가금액 | KB 잔고 | 화면을 열 때마다와 분석 때마다 새로 읽음 |
 | 매매 내역 | KB | 최근 1년, 6시간마다 |
-| 차트 (국내·미국·일본) | Yahoo Finance | 종목마다 10년치를 한 번 받아 주 단위로 DB 에 쌓고 이후 덧붙임 |
+| 차트 (국내·미국·일본) | Yahoo Finance | 종목마다 가장 과거부터의 일봉을 한 번 받아 DB(`stock_bars`)에 넣고, 이후에는 새 날짜만 덧붙임. 관심 종목은 추가하는 자리에서 받음 |
 | 지수·환율·금리·유가 | Yahoo Finance | |
 | 미국 시가총액 Top 10 | KB 순위(GSA10170) | 하루 한 번, ADR 제외 |
 | 뉴스 | Google 뉴스 RSS (막히면 Bing) | 제목의 단어로 호재·악재 판단 |
@@ -29,7 +30,9 @@ stock/
 
 개별주·ETF 탭은 보유 종목만 보여준다. 관심 종목(주식·ETF)은 관심 탭에 있다.
 
-앱을 켜면 대기 화면이 진행률을 보이다가 KB 잔고를 읽으면(새 버전으로 다시 불러올 때는 분석까지 끝나면) 홈이 뜬다. 보유 종목에는 1주 현재가와 내 평가금액이 바로 보인다.
+종목을 펼치면 '상장 이후 변천사'에서 그 종목의 큰 상승장·하락장을 볼 수 있다.
+
+앱을 켜면 진행률 화면이 뜨고, 저장해 둔 값으로 홈을 바로 연 뒤 KB 잔고(와 새 버전이면 분석)를 이어서 가져온다. 보유 종목에는 1주 현재가와 내 평가금액이 바로 보인다.
 
 대기 화면은 서버를 기다리지 않는다: `public/sw.js` 가 `public/launch.html` 을 저장해 두었다가 바로 보여주고 0%부터 센다(`launch.html` 과 `app/Splash.tsx` 는 같은 모양으로 함께 고친다). 아이폰이 앱을 여는 동안의 그림은 `public/splash/`(`launch.html?still&top=상태표시줄높이` 를 찍은 것)이며, **홈 화면 아이콘을 지우고 다시 추가해야** 적용된다.
 

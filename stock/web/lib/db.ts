@@ -17,6 +17,12 @@ export const db = {
   add: (key: string, value: unknown) => call<{ added: boolean }>("kv_add", { key, value }),
   get: <T>(key: string) => call<T | null>("kv_get", { key }),
   set: (key: string, value: unknown) => call("kv_set", { key, value }),
+  /** 일봉 저장 [날짜, 종가, 거래량]. anon 역할은 3초 제한이 있어 나눠 보낸다 */
+  putBars: async (symbol: string, bars: { date: string; close: number; volume: number }[], replace = false) => {
+    const rows = [...new Map(bars.map((b) => [b.date, [b.date, b.close, Math.round(b.volume)]])).values()];
+    for (let at = 0; at < rows.length; at += 4000) await call("bars_put", { symbol, rows: rows.slice(at, at + 4000), replace: replace && at === 0 });
+  },
+  getBars: async (symbol: string) => (await call<[string, number, number][]>("bars_get", { symbol })).map(([date, close, volume]) => ({ date, close, volume })),
   addAlert: (dedupe: string, title: string, body: string) => call<{ added: boolean }>("alert_add", { dedupe, title, body }),
   alerts: () => call<Alert[]>("alerts"),
   subs: () => call<{ endpoint: string; p256dh: string; auth: string }[]>("subs"),

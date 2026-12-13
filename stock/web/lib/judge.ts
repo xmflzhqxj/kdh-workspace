@@ -9,7 +9,10 @@ import { actionFor, completeWeeks } from "./engine";
 import type { Config } from "./strategy";
 import type { Phase, Signal, WeekBar } from "./types";
 
+const BASIS = 2; // AI 에게 묻는 기준을 바꾸면 올린다. 예전 기준의 답은 버리고 다시 묻는다
+
 export interface AiCall {
+  basis?: number;
   week: string; // 판단에 쓴 마지막 완료 주. 주가 바뀔 때만 다시 묻는다
   phase: Phase;
   reason: string;
@@ -54,7 +57,18 @@ export function facts(weeks: WeekBar[]) {
     };
   };
   const [now, before, earlier] = [part(n), part(n - 4), part(n - 8)];
+  // 주말 종가가 20주 평균 위(+)·아래(-)에 몇 주 연속 있는지, 그리고 그 전에 확인된 방향
+  let run = 0;
+  let confirmed = "";
+  for (let k = 8; k < n; k++) {
+    const side = Math.sign(weeks[k].c - avg(weeks.slice(Math.max(0, k - 19), k + 1).map((w) => w.c)));
+    run = side && Math.sign(run) === side ? run + side : side;
+    if (Math.abs(run) >= 4) confirmed = run > 0 ? "A" : "B";
+  }
   return {
+    "20주평균_위아래_연속주": run,
+    직전_방향: confirmed,
+    최근4주_평소의1_2배_넘은_주수: weeks.slice(-4).filter((w) => w.v >= 1.2 * usual).length,
     최근4주: now,
     그전4주: before,
     그앞4주: earlier,
@@ -67,9 +81,8 @@ export function facts(weeks: WeekBar[]) {
 export async function ask(guide: string, list: object[]) {
   if (!list.length) return [];
   const prompt = `너는 아래 투자 지침의 단계 표로 주식의 단계를 판정한다. 주어진 지표만 쓰고 뉴스·기억·추측을 보태지 마라.
-판정 순서: 1) 최근 4주·그 전 4주·26주 가격으로 방향을 정한다. 오름 흐름이면 A, 내림 흐름이면 B.
-2) 거래량으로 단계를 정한다. 평소보다 적으면 1단계(A1, B1), 늘어나는 중이면 2단계(A2, B2), 폭발(평소나 그 전 4주의 2배 안팎 이상)하면 3단계(A3, B3).
-B3 는 최근 4주 평균 거래량이 평소의 2배 이상일 때만 고른다.
+판정 순서: 1) 방향: 20주평균_위아래_연속주가 +4 이상이면 A, -4 이하면 B. 그 사이면 직전_방향을 따른다.
+2) 거래량: 최근 4주 평균이 평소의 2배 이상(최근4주.거래량_평소대비 >= 2)이면 3단계, 평소의 1.2배 이상인 주가 최근 4주 중 3주 이상이면 2단계, 아니면 1단계.
 reason 은 지표의 수치를 넣은 한국어 한 문장이다. 소유자 수처럼 지표에 없는 것은 말하지 마라.
 답은 JSON 배열 [{"symbol":"","phase":"","reason":""}] 만 출력한다.
 
@@ -107,7 +120,8 @@ export function apply(signal: Signal, ai: AiCall | undefined, c: Config): Signal
 export async function crossCheck(items: Target[], strategy: string, c: Config, owned: (i: Target) => boolean) {
   const first = new Set<string>();
   const pending = new Set<string>();
-  const cache = (await db.get<Record<string, AiCall>>("ai")) ?? {};
+  const saved = (await db.get<Record<string, AiCall>>("ai")) ?? {};
+  const cache = Object.fromEntries(Object.entries(saved).filter(([, a]) => a.basis === BASIS));
   if (process.env.GEMINI_API_KEY) {
     const wanted = items.filter((i) => cache[i.symbol]?.week !== i.signal.week).sort((a, b) => Number(owned(b)) - Number(owned(a)));
     let added = false;
@@ -126,7 +140,7 @@ export async function crossCheck(items: Target[], strategy: string, c: Config, o
         const item = batch.find((i) => i.symbol === a.symbol);
         if (!item) continue;
         if (!cache[a.symbol]) first.add(a.symbol);
-        cache[a.symbol] = { week: item.signal.week, phase: a.phase, reason: a.reason.slice(0, 200), before: cache[a.symbol]?.phase };
+        cache[a.symbol] = { basis: BASIS, week: item.signal.week, phase: a.phase, reason: a.reason.slice(0, 200), before: cache[a.symbol]?.phase };
         added = true;
       }
     }

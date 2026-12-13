@@ -59,13 +59,10 @@
       document.querySelector("h1").style.marginTop = (innerHeight - top) * 0.08 + "px";
       return;
     }
-    var expected = 4000;
+    var expected = 1000;
     try {
-      var median = function (kind, fallback) {
-        var past = JSON.parse(localStorage.getItem("stock_ms_" + kind) || "[]").sort(function (a, b) { return a - b; });
-        return past[Math.floor(past.length / 2)] || fallback;
-      };
-      expected = median("launch", 4000) + (sessionStorage.getItem("scanAfter") ? median("scan", 15000) : 0);
+      var past = JSON.parse(localStorage.getItem("stock_ms_open") || "[]").sort(function (a, b) { return a - b; });
+      expected = past[Math.floor(past.length / 2)] || 1000;
     } catch (e) {}
     var start = Date.now();
     var draw = function () {

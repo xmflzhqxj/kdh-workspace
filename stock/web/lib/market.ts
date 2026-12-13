@@ -8,7 +8,9 @@ export interface Series {
 }
 
 export async function fetchSeries(symbol: string, range = "1y"): Promise<Series> {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`;
+  // "max" 를 range 로 주면 월봉이 오므로 기간을 직접 준다
+  const span = range === "max" ? `period1=-2000000000&period2=${Math.floor(Date.now() / 1000)}` : `range=${range}`;
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?${span}&interval=1d`;
   const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, cache: "no-store", signal: AbortSignal.timeout(12000) });
   if (!res.ok) throw new Error(`시세 조회 실패 (${symbol}, ${res.status})`);
   const r = (await res.json())?.chart?.result?.[0];
@@ -16,7 +18,7 @@ export async function fetchSeries(symbol: string, range = "1y"): Promise<Series>
   const q = r.indicators.quote[0];
   const rows: (Bar & { t: number })[] = [];
   r.timestamp.forEach((t: number, i: number) => {
-    if (q.close[i] != null) rows.push({ t, date: new Date((t + (r.meta.gmtoffset ?? 0)) * 1000).toISOString().slice(0, 10).replace(/-/g, ""), close: q.close[i], volume: q.volume?.[i] ?? 0 });
+    if (q.close[i] > 0) rows.push({ t, date: new Date((t + (r.meta.gmtoffset ?? 0)) * 1000).toISOString().slice(0, 10).replace(/-/g, ""), close: q.close[i], volume: q.volume?.[i] ?? 0 });
   });
   if (rows.length < 2) throw new Error(`시세 부족 (${symbol})`);
   const price: number = r.meta.regularMarketPrice ?? rows[rows.length - 1].close;

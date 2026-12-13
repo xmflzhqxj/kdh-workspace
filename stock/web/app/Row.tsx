@@ -5,6 +5,7 @@ import { stayed } from "@/lib/brief";
 import { shown } from "@/lib/engine";
 import type { Item, Month, News, Position, Holders } from "@/lib/types";
 import { money, monthDay, PhaseBar, send, signed, Timing, tone, when, won } from "./shared";
+import History from "./History";
 import WeekCompare from "./WeekCompare";
 
 /** 화면의 한 줄: 방금 읽은 잔고 + 마지막 분석 결과 */
@@ -241,6 +242,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
             </div>
           </>
         )}
+        <History symbol={view.symbol} />
         {t && <p className="text-sm leading-6"><b>{t.since}부터 {t.dir === "down" ? "하락장" : "상승장"}: {t.verdict}</b></p>}
         {!!view.cautions?.length && (
           <div>

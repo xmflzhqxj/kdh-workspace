@@ -18,7 +18,7 @@ import { kindOf, top10 } from "./universe";
 const INDICES = [["^KS11", "코스피"], ["^GSPC", "S&P500"], ["^IXIC", "나스닥"]] as const;
 const MACRO = ["기준금리 결정", "전쟁 휴전 증시", "정부 정책 발표 증시", "국제 유가 증시"];
 const HOUR = 3600e3;
-const RULE = 3; // 판정 규칙을 바꾸면 올린다. 그때 달라진 타이밍은 시장 알림이 아니라 정정 한 건으로 묶는다
+const RULE = 4; // 판정 규칙을 바꾸면 올린다. 그때 달라진 타이밍은 시장 알림이 아니라 정정 한 건으로 묶는다
 const BUDGET = 20; // 한 번에 차트를 새로 읽는 관심·Top10 종목 수
 const NEWS_BUDGET = 6;
 
@@ -88,7 +88,8 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   try {
     kb = await kbSession();
     positions = await kb.positions();
-    await db.set("positions", positions);
+    // live 는 화면이 켜자마자 그리는 값이다. 분석 때 읽은 잔고도 남겨 두어야 덜 묵는다
+    await Promise.all([db.set("positions", positions), db.set("live", { positions, at: new Date().toISOString() })]);
   } catch (e) {
     kbError = (e as Error).message;
   }
@@ -340,6 +341,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     const timing = i.call?.action === "매수" || i.call?.action === "매도";
     if (timing && !t.verdict.includes("팔지")) continue; // 단계가 먼저다
     i.trend = t;
+    if (corrected) continue; // 판정 기준이 바뀐 것은 종목마다 알리지 않는다 (위의 정정 한 건으로 묶는다)
     if (before && before.dir === t.dir && before.verdict === t.verdict) continue;
     if (!before && !t.verdict.includes("팔지")) continue; // 처음 보는 종목의 인내·유지는 화면에만
     const title = `${headline(i, items)} · ${dir === "down" ? "하락장" : "상승장"} ${t.verdict}`;

@@ -7,9 +7,10 @@ import { estimate, expectedMs, recordMs } from "./LoadBar";
 /**
  * 앱을 켤 때의 대기 화면. 네이티브 앱의 부트스플래시 방식(expo-splash-screen 의 preventAutoHide → hide):
  * 첫 HTML 부터 덮고 있다가 "준비됐다"는 신호(appReady)를 받으면 진행률을 100%로 채우고 걷힌다.
+ * 저장해 둔 값이 그려지면 준비된 것이다. KB 잔고는 홈에서 이어서 가져온다 (1초 안에 열기).
  * layout 에 있어 화면이 바뀌어도 다시 뜨지 않고, 첫 화면(/)으로 앱을 켤 때만 보인다.
  */
-const CAP = 70000; // 서버 응답(최대 60초)을 끝까지 기다린다. 먼저 보려면 '바로 보기'
+const CAP = 70000; // 앱 코드가 신호를 못 보내도 화면을 가리지 않는다
 const NAVY = "#031d38";
 const CANDLES = [
   // [심지 위, 몸통 위, 몸통 높이, 심지 아래, 상승]
@@ -22,11 +23,6 @@ const CANDLES = [
 ] as const;
 
 let ready = false;
-let scanning = false;
-/** 이번에 켤 때는 분석까지 새로 한다 (새 버전으로 다시 불러온 경우) */
-export function appScanning() {
-  scanning = true;
-}
 const listeners = new Set<() => void>();
 /** 홈 화면에 보여줄 값이 준비되면 부른다 (여러 번 불러도 된다) */
 export function appReady() {
@@ -56,7 +52,7 @@ const resume = (): { start: number; value: number } => {
 export default function Splash() {
   const path = usePathname();
   const [state, setState] = useState<"loading" | "done" | "gone">(() => (path === "/" ? "loading" : "gone"));
-  const [now, setNow] = useState<{ value: number; elapsed: number; expected: number; scanning: boolean } | null>(null);
+  const [now, setNow] = useState<{ value: number; elapsed: number; expected: number } | null>(null);
   const finish = useRef(() => {});
 
   useEffect(() => {
@@ -68,8 +64,7 @@ export default function Splash() {
     const meta = document.querySelector('meta[name="theme-color"]');
     const color = meta?.getAttribute("content");
     meta?.setAttribute("content", NAVY);
-    const launch = expectedMs("launch", 4000);
-    const scan = expectedMs("scan", 15000);
+    const expected = expectedMs("open", 1000);
     let over = false;
     let hide: ReturnType<typeof setTimeout>;
     finish.current = () => {
@@ -77,21 +72,19 @@ export default function Splash() {
       over = true;
       clearInterval(timer);
       listeners.delete(finish.current);
-      if (ready && !scanning) recordMs("launch", since()); // 평소처럼 켠 시간만 다음 예상에 쓴다
+      if (ready) recordMs("open", since());
       sessionStorage.removeItem("launch");
       setState((s) => (s === "gone" ? s : "done"));
-      // 100%가 눈에 보인 뒤에 걷는다
+      // 100%를 잠깐 보이고 걷는다
       hide = setTimeout(() => {
         if (color) meta?.setAttribute("content", color);
         setState("gone");
-      }, 550);
+      }, 250);
     };
     const tick = () => {
       const elapsed = since();
       if (elapsed >= CAP) return finish.current();
-      const expected = scanning ? launch + scan : launch;
-      // 분석이 더해져 예상이 길어져도 막대는 뒤로 가지 않는다
-      setNow((p) => ({ value: Math.max(p?.value ?? from.value, estimate(elapsed, expected)), elapsed, expected, scanning }));
+      setNow((p) => ({ value: Math.max(p?.value ?? from.value, estimate(elapsed, expected)), elapsed, expected }));
     };
     const timer = setInterval(tick, 100);
     listeners.add(finish.current);
@@ -109,12 +102,12 @@ export default function Splash() {
   const done = state === "done";
   const percent = done ? 100 : Math.round((now?.value ?? 0) * 100);
   const slow = !done && !!now && now.elapsed > now.expected + 3000;
-  const status = done ? "다 됐습니다" : !now ? "앱을 여는 중" : slow ? "평소보다 오래 걸리고 있어요" : now.scanning ? "차트·뉴스를 새로 분석하는 중" : "KB 잔고를 가져오는 중";
+  const status = done ? "다 됐습니다" : slow ? "평소보다 오래 걸리고 있어요" : "앱을 여는 중";
 
   return (
     <div
       data-splash
-      className={`splash fixed inset-0 z-50 flex touch-none flex-col items-center px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] text-center text-white transition-opacity delay-300 duration-200 ease-out ${done ? "pointer-events-none opacity-0" : "opacity-100"}`}
+      className={`splash fixed inset-0 z-50 flex touch-none flex-col items-center px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] text-center text-white transition-opacity delay-100 duration-150 ease-out ${done ? "pointer-events-none opacity-0" : "opacity-100"}`}
       style={{ background: NAVY }}
     >
       <p className="mt-[8dvh] text-[2rem] font-extrabold leading-[1.3] tracking-[-0.03em]">

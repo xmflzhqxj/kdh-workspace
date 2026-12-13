@@ -12,6 +12,14 @@ create table if not exists public.stock_kv (
   value jsonb not null,
   updated_at timestamptz not null default now()
 );
+-- 종목마다 구할 수 있는 가장 과거부터의 일봉. 처음에 전부 넣고 이후에는 새 날짜만 덧붙인다 (lib/history.ts).
+create table if not exists public.stock_bars (
+  symbol text not null,
+  d date not null,
+  c double precision not null,  -- 종가 (액면분할 반영)
+  v bigint not null,            -- 거래량
+  primary key (symbol, d)
+);
 create table if not exists public.stock_alerts (
   id bigint generated always as identity primary key,
   dedupe text unique,
@@ -28,6 +36,7 @@ create table if not exists public.stock_push_subs (
 
 alter table public.stock_secret enable row level security;
 alter table public.stock_kv enable row level security;
+alter table public.stock_bars enable row level security;
 alter table public.stock_alerts enable row level security;
 alter table public.stock_push_subs enable row level security;
 
@@ -57,6 +66,18 @@ begin
     on conflict (key) do nothing;
     get diagnostics n = row_count;
     return jsonb_build_object('added', n > 0);
+  elsif p_op = 'bars_put' then
+    -- rows: [["YYYYMMDD", 종가, 거래량], ...]. anon 은 3초 제한이 있어 서버가 나눠서 보낸다
+    if coalesce((p_arg->>'replace')::boolean, false) then
+      delete from public.stock_bars where symbol = p_arg->>'symbol';
+    end if;
+    insert into public.stock_bars (symbol, d, c, v)
+    select p_arg->>'symbol', (r->>0)::date, (r->>1)::double precision, (r->>2)::bigint
+    from jsonb_array_elements(p_arg->'rows') r
+    on conflict (symbol, d) do update set c = excluded.c, v = excluded.v;
+  elsif p_op = 'bars_get' then
+    return coalesce((select jsonb_agg(jsonb_build_array(to_char(d, 'YYYYMMDD'), c, v) order by d)
+      from public.stock_bars where symbol = p_arg->>'symbol'), '[]'::jsonb);
   elsif p_op = 'alert_add' then
     insert into public.stock_alerts (dedupe, title, body)
     values (p_arg->>'dedupe', p_arg->>'title', p_arg->>'body')

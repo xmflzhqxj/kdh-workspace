@@ -60,71 +60,75 @@ export function actionFor(phase: Phase, weeksIn: number, c: Config): Action {
 /** 화면과 알림에 보이는 타이밍. 안 가진 종목은 팔 것도 지킬 것도 없으므로 매도·보유는 기다림이다. */
 export const shown = (action: Action, owned: boolean): Action => (!owned && (action === "매도" || action === "보유") ? "기다림" : action);
 
-/** 저장해 둔 전체 주봉을 처음부터 따라가며 지금 단계를 정한다. */
+export interface Step {
+  up: boolean; // A(true) / B
+  stage: 1 | 2 | 3; // 단계 숫자 (한 방향 안에서는 내려오지 않는다)
+  now: 1 | 2 | 3; // 그 주의 최근 4주 거래량만 본 숫자
+  usual: number; // 평소 = 최근 1년 주간 거래량의 중앙값
+}
+
+/**
+ * 주마다 처음부터 따라가며 방향과 단계를 정한다. 첫 8주는 비워 둔다.
+ * 숫자의 근거는 research/ (170종목의 상장 이후 전체 주가)와 STRATEGY.md 3장.
+ */
+export function trace(weeks: WeekBar[], c: Config) {
+  const close = weeks.map((w) => w.c);
+  const vol = weeks.map((w) => w.v);
+  const out: (Step | null)[] = weeks.map(() => null);
+  let up: boolean | null = null;
+  let side = 0;
+  let run = 0;
+  let stage: 1 | 2 | 3 = 1;
+
+  for (let k = 8; k < weeks.length; k++) {
+    const wasUp: boolean | null = up;
+    // 방향: 주말 종가가 평균선(trendWeeks 주) 위·아래에 confirmWeeks 주 연속 있어야 바꾼다. 하락장 속 반등에는 바뀌지 않는다
+    const s = Math.sign(close[k] - avg(close.slice(Math.max(0, k - c.trendWeeks + 1), k + 1)));
+    run = s && s === side ? run + 1 : s ? 1 : 0;
+    side = s;
+    if (up === null) up = s ? s > 0 : close[k] >= close[0];
+    else if (run >= c.confirmWeeks) up = s > 0;
+
+    // 1·2·3: 최근 4주 평균이 평소의 volBurst 배면 폭발(3), 4주 중 upWeeks 주 이상이 volUp 배면 늘어남(2)
+    const usual = median(vol.slice(Math.max(0, k - 51), k + 1).filter((v) => v > 0)) || 1;
+    const r = vol.slice(k - 3, k + 1).map((v) => v / usual);
+    const now = avg(r) >= c.volBurst ? 3 : r.filter((x) => x >= c.volUp).length >= c.upWeeks ? 2 : 1;
+    stage = up === wasUp && stage > now ? stage : now; // 지침의 순서대로 1→2→3 으로만 간다
+    out[k] = { up, stage, now, usual };
+  }
+  return out;
+}
+
+/** 저장해 둔 전체 주봉에서 지금 단계를 정한다. */
 export function classify(weeks: WeekBar[], c: Config) {
   if (weeks.length < 12) return null;
   const close = weeks.map((w) => w.c);
   const vol = weeks.map((w) => w.v);
-  let up: boolean | null = null;
   let phase: Phase = "A1";
   let prevPhase: Phase | null = null;
   let weeksIn = 0;
-  let usual = 1;
-  let stageNow: 1 | 2 | 3 = 1;
   let since: Signal["since"] = { week: weeks[0].w, vol: 1 };
-  let stage = 1; // 한 방향 안에서는 지침의 순서대로 1→2→3 으로만 간다
+  const steps = trace(weeks, c);
 
-  for (let k = 8; k < weeks.length; k++) {
-    const wasUp: boolean | null = up;
-    // 방향: 최근 4주의 오른 주/내린 주, 4주 등락, 그 전 4주와의 평균 비교 중 2표 이상 바뀔 때만 바꾼다
-    let ups = 0;
-    for (let i = k - 3; i <= k; i++) ups += Math.sign(close[i] - close[i - 1]);
-    const votes = Math.sign(ups) + Math.sign(close[k] - close[k - 4]) + Math.sign(avg(close.slice(k - 3, k + 1)) - avg(close.slice(k - 7, k - 3)));
-    if (up === null) up = votes ? votes > 0 : close[k] >= close[0];
-    else if (votes >= 2) up = true;
-    else if (votes <= -2) up = false;
-
-    // 1·2·3: 최근 4주 거래량이 평소(1년 중앙값)에 비해 조용한지, 느는지, 폭발했는지
-    usual = median(vol.slice(Math.max(0, k - 51), k + 1).filter((v) => v > 0)) || 1;
-    const r = vol.slice(k - 3, k + 1).map((v) => v / usual);
-    const now = avg(r);
-    // 늘었다·줄었다는 전 달(그 전 4주)과 견줘서 본다
-    const mom = avg(vol.slice(k - 3, k + 1)) / (avg(vol.slice(k - 7, k - 3)) || 1);
-    // 폭발한 주가 하나뿐이고 나머지가 평소 수준이면 3이 아니라 2로 본다 (쌓인 거래량만 인정)
-    const burst = Math.max(...r) >= c.volBurst;
-    // 어떤 조건으로 올랐는지와 그 숫자를 남긴다. 이유 문장은 그 숫자를 그대로 말한다
-    const burst3 = burst && r.filter((x) => x >= c.volUp).length >= 2;
-    const mom3 = mom >= c.volBurst && now >= c.volUp;
-    stageNow = burst3 || mom3 ? 3 : burst || now >= c.volUp || (mom >= c.volRising && now >= c.volLow) ? 2 : 1;
-    // B3(매수)는 4주 평균이 평소의 b3Avg 배가 될 때까지 B2 에 둔다
-    const b3 = !up && now >= c.b3Avg;
-    if (!up && stageNow === 3 && !b3) stageNow = 2;
-    else if (b3) stageNow = 3;
-    if (up !== wasUp || stageNow > stage) {
-      const peak = r.indexOf(Math.max(...r));
-      since = b3
-        ? { week: weeks[k].w, vol: now, by: "level" }
-        : burst3 || (burst && !mom3)
-          ? { week: weeks[k - 3 + peak].w, vol: r[peak], by: "burst" }
-          : mom3 || now < c.volUp
-            ? { week: weeks[k].w, vol: mom, by: "mom" }
-            : { week: weeks[k].w, vol: now, by: "level" };
+  steps.forEach((step, k) => {
+    if (!step) return;
+    const before = steps[k - 1];
+    if (!before || step.up !== before.up || step.stage > before.stage) {
+      since = { week: weeks[k].w, vol: avg(vol.slice(k - 3, k + 1)) / step.usual, by: step.stage === 3 ? "level" : "weeks" };
     }
-    stage = up === wasUp ? Math.max(stage, stageNow) : stageNow;
-
-    const next = `${up ? "A" : "B"}${stage}` as Phase;
+    const next = `${step.up ? "A" : "B"}${step.stage}` as Phase;
     if (next === phase && weeksIn) weeksIn++;
     else {
       prevPhase = weeksIn ? phase : null;
       phase = next;
       weeksIn = 1;
     }
-  }
+  });
 
+  const { up, usual, now: stageNow } = steps[weeks.length - 1]!;
   const k = weeks.length - 1;
   const recent: WeekSummary[] = weeks.slice(k - 3).map((w, i) => ({ w: w.w, change: pct(close[k - 4 + i], w.c), up: w.u, down: w.d, vol: w.v / usual }));
-  const same = recent.filter((w) => (up ? w.change > 0 : w.change < 0)).length;
-  const flow: Signal["flow"] = same >= 3 ? (up ? "up" : "down") : null;
+  const flow: Signal["flow"] = up ? "up" : "down"; // 방향 자체가 4주 이상 확인된 상승장·하락장이다
   const mean = (from: number) => avg(vol.slice(from, from + 4));
   const month: Month = {
     from: weeks[k - 3].w,
@@ -187,20 +191,17 @@ function phaseWhy(s: Signal, c: Config) {
   const against = !!m && (s.phase[0] === "A" ? m.change < 0 : m.change > 0);
   const still = against ? `이번 달은 ${m.change < 0 ? "내렸지만" : "올랐지만"} 아직 ${flow} 흐름으로 보아` : "";
   if (level === 1) {
-    const volume = !m ? "거래량이 적은" : m.vol >= c.volRising ? "로 늘었지만 평소보다 적은" : m.vol <= 1 / c.volRising ? "로 줄어든" : "로 늘지 않은";
     if (still) return `${head}. ${still} ${tail}.`;
-    return `${head}${m ? "" : "이 "}${volume} ${flow} 흐름이라 ${tail}.`;
+    return `${head}${m ? "" : "이 "}이며, 거래량이 늘었다고 볼 정도는 아닌 ${flow} 흐름이라 ${tail}.`;
   }
   // 숫자는 내려오지 않으므로, 지금이 아니라 그 숫자가 된 주를 근거로 말한다
   const { by, vol, week } = s.since;
-  const x = vol.toFixed(by === "mom" ? 2 : 1);
-  const rose = level === 3 ? "폭발한" : "늘어난";
   const cause =
-    by === "mom"
-      ? `${md(week)} 주까지 4주 거래량이 그 전 4주의 ${x}배로 ${rose}`
-      : by === "level"
-        ? `${md(week)} 주까지 4주 거래량이 평소의 ${x}배로 ${rose}`
-        : `${md(week)} 주에 거래량이 평소의 ${x}배로 ${rose}`;
+    level === 3
+      ? `${md(week)} 주까지 4주 평균 거래량이 평소의 ${vol.toFixed(1)}배로 폭발한`
+      : by === "weeks"
+        ? `${md(week)} 주까지 4주 중 ${c.upWeeks}주 이상 거래량이 평소의 ${c.volUp}배를 넘어 늘어난`
+        : `${md(week)} 주에 거래량이 늘어난`;
   return `${head}이며, ${cause} 뒤 ${still ? `${still} ` : `${flow} 흐름이 이어져 `}${tail}.`;
 }
 

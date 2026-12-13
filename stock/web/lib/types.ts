@@ -82,8 +82,8 @@ export interface Signal {
   spark: number[]; // 최근 52주 종가 + 현재가
   weeks: WeekSummary[]; // 최근 4주, 오래된 것부터
   urgent: string; // 최근 10일 누가 더 급한가
-  /** 지금 숫자가 된 근거. burst: 그 주 거래량/평소, level: 4주 평균/평소, mom: 4주 평균/그 전 4주 */
-  since: { week: string; vol: number; by?: "burst" | "level" | "mom" };
+  /** 지금 숫자가 된 근거. vol 은 그 주까지 4주 평균/평소. level: 평균이 폭발, weeks: 늘어난 주가 여럿 */
+  since: { week: string; vol: number; by?: "level" | "weeks" };
   stageNow: 1 | 2 | 3; // 최근 4주 거래량만 본 숫자 (단계 숫자는 내려오지 않으므로 다를 수 있다)
   move5: number; // 최근 5거래일 등락 %
   below20: boolean; // 20일 평균 가격 아래

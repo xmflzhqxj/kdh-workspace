@@ -2,7 +2,7 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MarketEvent, Position, Snapshot, Watch } from "@/lib/types";
 import { eventKey } from "@/lib/events";
 import { kindOf } from "@/lib/universe";
@@ -10,7 +10,7 @@ import { RotateCw, Settings as Gear, Spinner } from "./icons";
 import LoadBar, { recordMs } from "./LoadBar";
 import { action, List, order, type View } from "./Row";
 import { registerFace, send, signed, subscribePush, Timing, tone, useTask, when, won } from "./shared";
-import { appReady, appScanning } from "./Splash";
+import { appReady } from "./Splash";
 import Tabs from "./Tabs";
 
 export interface Thresholds {
@@ -177,7 +177,6 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
 
   // 새로고침: 새 버전이면 앱을 다시 불러온다. 아니면 잔고를 먼저 바꾸고, 분석은 화면을 쓰는 동안 뒤에서 한다
   const [refreshing, setRefreshing] = useState(false);
-  const [redrawing, redraw] = useTransition(); // 분석 결과로 화면을 다시 그리는 동안
   const busy = useRef(false);
   const [scanError, setScanError] = useState("");
   const refresh = useCallback(async () => {
@@ -194,7 +193,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     try {
       await send("/api/scan");
       recordMs("scan", performance.now() - from);
-      redraw(() => router.refresh());
+      router.refresh();
     } catch (e) {
       setScanError((e as Error).message);
     }
@@ -203,20 +202,17 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     busy.current = false;
   }, [check, loadPositions, router]);
 
-  // 대기 화면은 켤 때 가져올 것을 다 가져오고 화면에 반영한 뒤에 걷는다
-  const [launched, setLaunched] = useState(false);
+  // 대기 화면은 저장해 둔 값이 그려지면 바로 걷는다. KB 잔고와 새 분석은 홈이 뜬 뒤에 이어서 가져온다
+  const [syncing, setSyncing] = useState(true);
   useEffect(() => {
+    appReady();
     let first: Promise<void>;
     if (sessionStorage.getItem("scanAfter")) {
       sessionStorage.removeItem("scanAfter");
-      appScanning();
       first = refresh();
     } else first = loadPositions();
-    first.finally(() => setLaunched(true));
+    first.finally(() => setSyncing(false));
   }, [loadPositions, refresh]);
-  useEffect(() => {
-    if (launched && !redrawing) appReady();
-  }, [launched, redrawing]);
 
   // 아래로 끌어서 새로고침 (위의 새로고침 버튼과 같다)
   const [pull, setPull] = useState(0);
@@ -352,7 +348,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       <header className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-bold">주식 알리미</h1>
-          <p className="num text-xs text-muted">{account.live ? `KB ${when(account.live)}` : account.error ? "KB 잔고 못 읽음" : "KB 확인 중"}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
+          <p className="num flex items-center gap-1 text-xs text-muted">{syncing && <Spinner />}{account.live ? `KB ${when(account.live)}` : account.error ? "KB 잔고 못 읽음" : "KB 확인 중"}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
         </div>
         <div className="flex shrink-0 items-center">
           <Link href="/settings" prefetch aria-label="설정" className={`press ${iconButton}`}>
