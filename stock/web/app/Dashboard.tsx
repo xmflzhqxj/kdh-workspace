@@ -2,14 +2,14 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { MarketEvent, Position, Snapshot, Watch } from "@/lib/types";
 import { kindOf } from "@/lib/universe";
 import { RotateCw, Settings as Gear, Spinner } from "./icons";
 import LoadBar, { recordMs } from "./LoadBar";
 import { action, List, order, type View } from "./Row";
 import { registerFace, send, signed, subscribePush, Timing, tone, useTask, when, won } from "./shared";
-import { appReady } from "./Splash";
+import { appReady, appScanning } from "./Splash";
 import Tabs from "./Tabs";
 
 export interface Thresholds {
@@ -151,8 +151,6 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       setAccount(await send("/api/positions"));
     } catch (e) {
       setAccount((a) => ({ ...a, live: null, error: (e as Error).message }));
-    } finally {
-      appReady(); // 대기 화면을 걷는다 (못 읽었으면 저장해 둔 값과 안내를 보여준다)
     }
   }, []);
 
@@ -171,6 +169,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
 
   // 새로고침: 새 버전이면 앱을 다시 불러온다. 아니면 잔고를 먼저 바꾸고, 분석은 화면을 쓰는 동안 뒤에서 한다
   const [refreshing, setRefreshing] = useState(false);
+  const [redrawing, redraw] = useTransition(); // 분석 결과로 화면을 다시 그리는 동안
   const busy = useRef(false);
   const [scanError, setScanError] = useState("");
   const refresh = useCallback(async () => {
@@ -187,7 +186,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     try {
       await send("/api/scan");
       recordMs("scan", performance.now() - from);
-      router.refresh();
+      redraw(() => router.refresh());
     } catch (e) {
       setScanError((e as Error).message);
     }
@@ -196,13 +195,20 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     busy.current = false;
   }, [check, loadPositions, router]);
 
+  // 대기 화면은 켤 때 가져올 것을 다 가져오고 화면에 반영한 뒤에 걷는다
+  const [launched, setLaunched] = useState(false);
   useEffect(() => {
-    recordMs("page", performance.now());
+    let first: Promise<void>;
     if (sessionStorage.getItem("scanAfter")) {
       sessionStorage.removeItem("scanAfter");
-      refresh();
-    } else loadPositions();
+      appScanning();
+      first = refresh();
+    } else first = loadPositions();
+    first.finally(() => setLaunched(true));
   }, [loadPositions, refresh]);
+  useEffect(() => {
+    if (launched && !redrawing) appReady();
+  }, [launched, redrawing]);
 
   // 아래로 끌어서 새로고침 (위의 새로고침 버튼과 같다)
   const [pull, setPull] = useState(0);

@@ -3,7 +3,6 @@
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { KB_UNUSED, KB_USED } from "@/lib/kbapi";
 import type { Usage } from "@/lib/ai";
 import type { Alert, Snapshot, Trade } from "@/lib/types";
 import { ChevronLeft, Spinner } from "../icons";
@@ -13,14 +12,11 @@ interface Props {
   snapshot: Snapshot | null;
   alerts: Alert[];
   expiry: { date: string; days: number };
-  calls: { date: string; n: number } | null;
   passkeyCount: number;
   ai: boolean;
   usage: Usage | null;
 }
 
-const NATION = { KR: "한국", US: "미국", JP: "일본", OTHER: "해외" } as const;
-const TYPE = { cut: "금리 인하", hike: "금리 인상", major: "중대 변수" } as const;
 const wide = "btn flex min-h-12 w-full items-center justify-center gap-2";
 
 function BackIcon() {
@@ -67,7 +63,7 @@ function Trades({ trades }: { trades: Trade[] }) {
   );
 }
 
-export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyCount, ai, usage }: Props) {
+export default function SettingsView({ snapshot, alerts, expiry, passkeyCount, ai, usage }: Props) {
   const router = useRouter();
   const task = useTask();
   const { busy, run, message } = task;
@@ -101,48 +97,7 @@ export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyC
           >
             테스트 알림
           </button>
-          <button
-            className={wide}
-            disabled={busy}
-            onClick={() => run(async () => {
-              const r = await send("/api/push/test?later=1");
-              return r.devices ? "20초 뒤에 보냅니다. 지금 화면을 잠그고 기다려 주세요." : "알림을 받는 기기가 없습니다. 먼저 '알림 받기'를 눌러 주세요.";
-            })}
-          >
-            잠금 화면 알림 시험 (20초 뒤)
-          </button>
-          <p className="text-xs leading-5 text-muted">
-            화면이 잠겨 있어도 알림은 옵니다. 다만 무음이면 소리가 나지 않고, 수면·방해금지 같은 집중 모드에서는 가려집니다. 아이폰 설정 → 알림 → 주식에서 잠금 화면과 사운드를 켜고, 설정 → 집중 모드 → 수면 → 앱에 주식을 허용해 주세요.
-          </p>
         </Card>
-
-        {!!snapshot?.events?.length && (
-          <Card title="타이밍에 반영 중인 사건" desc="뉴스를 잘못 읽은 것이면 무시할 수 있습니다.">
-            <ul className="divide-y divide-line">
-              {snapshot.events.map((ev) => (
-                <li key={`${ev.type}:${ev.country}`} className="flex items-start justify-between gap-3 py-2.5">
-                  <a href={ev.link} target="_blank" rel="noreferrer" className="press min-w-0 rounded text-sm leading-6">
-                    <b>{NATION[ev.country]} {TYPE[ev.type]}</b>
-                    <span className="block text-xs leading-5 text-muted">{ev.title}</span>
-                  </a>
-                  <button
-                    type="button"
-                    className="btn shrink-0"
-                    disabled={busy}
-                    onClick={() => confirm("잘못 읽은 사건이면 무시합니다. 무시할까요?") && run(async () => {
-                      await send("/api/events", { type: ev.type, country: ev.country });
-                      await send("/api/scan");
-                      router.refresh();
-                      return "무시했습니다.";
-                    })}
-                  >
-                    무시
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
 
         {snapshot && (
           <Card title="지금 시장">
@@ -203,57 +158,30 @@ export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyC
         </Fold>
         <Fold title="매매 내역"><Trades trades={snapshot?.trades ?? []} /></Fold>
 
-        <Fold title="KB증권 API: 쓰는 것과 안 쓰는 것">
-          <div className="space-y-4 px-4 pb-4 text-sm leading-6">
-            <div>
-              <h3 className="font-bold">쓰는 것 {KB_USED.length}개</h3>
-              <ul className="mt-1 divide-y divide-line">
-                {KB_USED.map(([tr, name]) => <li key={tr} className="py-1.5">{name} <span className="num text-xs text-muted">{tr}</span></li>)}
-              </ul>
-            </div>
-            {KB_UNUSED.map((g) => (
-              <div key={g.title}>
-                <h3 className="font-bold text-muted">안 씀 · {g.title}</h3>
-                <p className="text-xs leading-5 text-muted">{g.note}</p>
-                <ul className="mt-1 divide-y divide-line">
-                  {g.items.map(([tr, name]) => <li key={tr} className="py-1.5">{name} <span className="num text-xs text-muted">{tr}</span></li>)}
-                </ul>
-              </div>
-            ))}
-          </div>
+        <Fold title="비밀번호 변경">
+          <form
+            className="grid gap-2 px-4 pb-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              run(async () => {
+                await send("/api/password", Object.fromEntries(new FormData(form)));
+                form.reset();
+                router.refresh();
+                return "비밀번호를 바꿨습니다. Face ID는 다시 등록해 주세요.";
+              });
+            }}
+          >
+            <input type="text" name="username" autoComplete="username" value="주식 알리미" readOnly hidden />
+            <label className="text-xs text-muted">지금 비밀번호<input name="current" type="password" autoComplete="current-password" className="field mt-1" required /></label>
+            <label className="text-xs text-muted">새 비밀번호 (6자 이상)<input name="next" type="password" autoComplete="new-password" minLength={6} className="field mt-1" required /></label>
+            <button className={wide} disabled={busy}>비밀번호 바꾸기</button>
+          </form>
         </Fold>
 
-        <Fold title="비밀번호와 KB 연결">
-          <div className="space-y-4 px-4 pb-4">
-            <button
-              className={wide}
-              disabled={busy}
-              onClick={() => run(async () => {
-                const r = await send("/api/kb/check");
-                return `KB 연결 정상. ${when(new Date(r.expiresAt).toISOString())}까지 유효.`;
-              })}
-            >
-              KB 연결 확인
-            </button>
-            {calls && <p className="num text-xs leading-5 text-muted">KB 호출 {calls.date} 기준 {calls.n.toLocaleString("ko-KR")}회. KB는 한도와 사용량을 알려주지 않아 앱이 직접 센 값입니다.</p>}
-            <form
-              className="grid gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                run(async () => {
-                  await send("/api/password", Object.fromEntries(new FormData(form)));
-                  form.reset();
-                  router.refresh();
-                  return "비밀번호를 바꿨습니다. Face ID는 다시 등록해 주세요.";
-                });
-              }}
-            >
-              <input type="text" name="username" autoComplete="username" value="주식 알리미" readOnly hidden />
-              <label className="text-xs text-muted">지금 비밀번호<input name="current" type="password" autoComplete="current-password" className="field mt-1" required /></label>
-              <label className="text-xs text-muted">새 비밀번호 (6자 이상)<input name="next" type="password" autoComplete="new-password" minLength={6} className="field mt-1" required /></label>
-              <button className={wide} disabled={busy}>비밀번호 바꾸기</button>
-            </form>
+        {/* 만료 7일 전부터만 보인다. 갱신한 날짜를 적어야 경고와 알림이 멈춘다 */}
+        {expiry.days <= 7 && (
+          <Card title="KB Open API 만료일" desc="KB증권에서 갱신한 뒤 새 만료일을 적어 주세요.">
             <form
               className="flex flex-wrap items-end gap-2"
               onSubmit={(e) => {
@@ -266,13 +194,12 @@ export default function SettingsView({ snapshot, alerts, expiry, calls, passkeyC
                 });
               }}
             >
-              <label className="text-xs text-muted">KB Open API 만료일<input name="date" type="date" className="field mt-1" defaultValue={expiry.date} required /></label>
+              <label className="text-xs text-muted">새 만료일<input name="date" type="date" className="field mt-1" defaultValue={expiry.date} required /></label>
               <button className="btn" disabled={busy}>만료일 저장</button>
             </form>
-          </div>
-        </Fold>
+          </Card>
+        )}
 
-        <Link href="/guide" className="press panel flex min-h-12 items-center px-4 font-bold">투자 지침 보기</Link>
         <p className="num px-1 text-xs text-muted">버전 {process.env.NEXT_PUBLIC_VERSION} · {when(process.env.NEXT_PUBLIC_BUILD!)} 배포</p>
       </div>
     </main>
