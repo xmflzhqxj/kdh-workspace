@@ -40,27 +40,23 @@ export function due(at = Date.now()) {
 
 const LINES = 8; // 펼치지 않아도 중요한 것부터 보이게
 
-/** 그 시장의 알림 한 건. 제목은 할 일 개수, 본문은 보유 매도 → 보유 매수 → 새로 바뀐 것 */
+/** 그 시장의 알림 한 건. 제목은 할 일 개수, 본문은 보유 종목 전부(매도 → 매수 → 보유 → 기다림), 그다음 관심 종목 중 새로 바뀐 것 */
 export function compose(market: Exchange, pending: Pending[], items: Item[]) {
   const mine = pending.filter((p) => p.market === market || p.market === null);
   const changed = new Set(mine.map((p) => p.symbol));
   const rank = (i: Item) => (i.qty > 0 ? 0 : 10) + { 매도: 0, 매수: 1, 보유: 2, 기다림: 3 }[actionOf(i)!];
-  // 보유 종목은 지금 매수·매도인 것 전부, 그 밖에는 새로 바뀐 것만
   const list = items
     .filter((i) => actionOf(i) && exchangeOf(i.market) === market)
-    .filter((i) => changed.has(i.symbol) || (i.qty > 0 && (actionOf(i) === "매도" || actionOf(i) === "매수")))
+    .filter((i) => i.qty > 0 || changed.has(i.symbol))
     .sort((a, b) => rank(a) - rank(b));
   const lines = list.map((i) => {
     const warn = i.trend?.verdict.includes("팔지") ? " · ⚠팔지 검토" : "";
     return `${headline(i, items)}${warn}${i.qty > 0 ? "" : " (관심)"}${changed.has(i.symbol) ? " · 새로" : ""}`;
   });
   lines.push(...mine.filter((p) => !p.symbol).map((p) => p.title));
-  const held = items.filter((i) => i.qty > 0 && actionOf(i) && exchangeOf(i.market) === market);
   const todo = (a: string) => list.filter((i) => actionOf(i) === a).length;
-  const rest = held.filter((i) => !list.includes(i)).length;
   const body = lines.slice(0, LINES);
   if (lines.length > LINES) body.push(`외 ${lines.length - LINES}건은 앱에서`);
-  if (rest) body.push(`나머지 보유 ${rest}개는 그대로`);
   const count = [todo("매도") && `매도 ${todo("매도")}`, todo("매수") && `매수 ${todo("매수")}`].filter(Boolean).join(" · ");
   return { title: `${count || "할 일 없음"} | ${ZONE[market].label} 1시간 전`, body: body.join("\n") || "바뀐 타이밍이 없습니다." };
 }

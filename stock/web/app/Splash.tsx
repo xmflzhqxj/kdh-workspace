@@ -48,7 +48,7 @@ export default function Splash() {
       over = true;
       clearInterval(timer);
       listeners.delete(finish.current);
-      recordMs("launch", performance.now());
+      if (ready) recordMs("launch", performance.now()); // 시간 초과·바로 보기는 다음 예상 시간에 넣지 않는다
       setState((s) => (s === "gone" ? s : "done"));
       // 100%가 눈에 보인 뒤에 걷는다
       hide = setTimeout(() => {

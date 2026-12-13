@@ -29,7 +29,7 @@ function nameAmong(item: Item, all: Item[]) {
 export const stayed = (s: Signal) => (!s.math || s.phase === s.math ? `${s.weeksIn}주째` : s.ai?.before === s.phase ? "2주 이상" : "이번 주 AI 판단");
 
 export const actionOf = (i: Item) => (i.signal && i.call ? shown(i.call.action, i.qty > 0) : null);
-const MARK = { 매수: "🔴매수", 매도: "🔵매도", 보유: "⚪보유", 기다림: "⚪대기" } as const;
+const MARK = { 매수: "🔴매수", 매도: "🔵매도", 보유: "⚪보유", 기다림: "⚪기다림" } as const;
 
 export function headline(item: Item, all: Item[]) {
   const s = item.signal!;
