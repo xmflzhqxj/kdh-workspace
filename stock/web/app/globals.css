@@ -63,9 +63,8 @@
 @keyframes boot { from { transform: scaleX(0); } to { transform: scaleX(0.3); } }
 @utility animate-boot { animation: boot 2s cubic-bezier(0.23, 1, 0.32, 1) both; }
 
-/* 대기 화면: 봉이 차례로 올라온다. 앱 코드가 끝내 붙지 않아도 90초 뒤에는 화면을 가리지 않는다 */
-@keyframes candle { from { opacity: 0; transform: translateY(14px); } }
-@utility animate-candle { animation: candle 600ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+/* 대기 화면: 앱 코드가 끝내 붙지 않아도 90초 뒤에는 화면을 가리지 않는다. 움직이는 그림은 두지 않는다
+   (launch.html 에서 넘어올 때 다시 재생되면 깜빡인다) */
 @keyframes splash-gone { to { visibility: hidden; } }
 @utility splash { animation: splash-gone 0s linear 90s forwards; }
 html:has([data-splash]:not(.opacity-0)) { overflow: hidden; }

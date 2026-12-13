@@ -34,6 +34,25 @@ export function appReady() {
   listeners.forEach((f) => f());
 }
 
+/**
+ * 첫 그림 전에 도는 조각. launch.html 에서 이어받거나(같은 출발 시각·진행률), 없으면 지금부터 0%로 센다.
+ * React 가 붙기 전의 막대도 여기서 채운다.
+ */
+const RESUME = `(function(){try{var n=Date.now(),s=JSON.parse(sessionStorage.getItem("launch")||"null");
+if(!s||n-s.start>90000)s={start:n,value:0};sessionStorage.setItem("launch",JSON.stringify(s));
+var b=document.getElementById("splash-bar"),p=document.getElementById("splash-percent");
+if(b&&p){b.style.transform="scaleX("+s.value+")";p.textContent=Math.round(s.value*100)+"%"}}catch(e){}})()`;
+
+const resume = (): { start: number; value: number } => {
+  try {
+    const s = JSON.parse(sessionStorage.getItem("launch") ?? "null");
+    if (s) return s;
+  } catch {
+    /* 저장을 못 쓰는 환경 */
+  }
+  return { start: Date.now(), value: 0 };
+};
+
 export default function Splash() {
   const path = usePathname();
   const [state, setState] = useState<"loading" | "done" | "gone">(() => (path === "/" ? "loading" : "gone"));
@@ -42,6 +61,10 @@ export default function Splash() {
 
   useEffect(() => {
     if (path !== "/") return;
+    // 대기 화면이 붙인 "?live" 를 지운다. 다시 불러올 때도 대기 화면부터 보이게
+    if (location.search === "?live") history.replaceState(history.state, "", "/");
+    const from = resume();
+    const since = () => Date.now() - from.start; // 첫 화면이 그려진 때부터
     const meta = document.querySelector('meta[name="theme-color"]');
     const color = meta?.getAttribute("content");
     meta?.setAttribute("content", NAVY);
@@ -54,7 +77,8 @@ export default function Splash() {
       over = true;
       clearInterval(timer);
       listeners.delete(finish.current);
-      if (ready && !scanning) recordMs("launch", performance.now()); // 평소처럼 켠 시간만 다음 예상에 쓴다
+      if (ready && !scanning) recordMs("launch", since()); // 평소처럼 켠 시간만 다음 예상에 쓴다
+      sessionStorage.removeItem("launch");
       setState((s) => (s === "gone" ? s : "done"));
       // 100%가 눈에 보인 뒤에 걷는다
       hide = setTimeout(() => {
@@ -63,14 +87,11 @@ export default function Splash() {
       }, 550);
     };
     const tick = () => {
-      // performance.now() 는 앱을 연 순간부터라 서버가 화면을 만드는 시간도 들어간다
-      const elapsed = performance.now();
+      const elapsed = since();
       if (elapsed >= CAP) return finish.current();
-      // 앱 코드가 붙기 전 CSS 로 차던 만큼보다 뒤로 가지 않게 한다
-      const boot = 0.3 * (1 - Math.pow(1 - Math.min(elapsed / 2000, 1), 3));
       const expected = scanning ? launch + scan : launch;
       // 분석이 더해져 예상이 길어져도 막대는 뒤로 가지 않는다
-      setNow((p) => ({ value: Math.max(p?.value ?? 0, boot, estimate(elapsed, expected)), elapsed, expected, scanning }));
+      setNow((p) => ({ value: Math.max(p?.value ?? from.value, estimate(elapsed, expected)), elapsed, expected, scanning }));
     };
     const timer = setInterval(tick, 100);
     listeners.add(finish.current);
@@ -86,7 +107,7 @@ export default function Splash() {
   // 대기 화면을 보는 중에 다른 화면으로 가면 바로 치운다
   if (state === "gone" || path !== "/") return null;
   const done = state === "done";
-  const percent = done ? 100 : now ? Math.round(now.value * 100) : null;
+  const percent = done ? 100 : Math.round((now?.value ?? 0) * 100);
   const slow = !done && !!now && now.elapsed > now.expected + 3000;
   const status = done ? "다 됐습니다" : !now ? "앱을 여는 중" : slow ? "평소보다 오래 걸리고 있어요" : now.scanning ? "차트·뉴스를 새로 분석하는 중" : "KB 잔고를 가져오는 중";
 
@@ -106,7 +127,7 @@ export default function Splash() {
 
       <svg viewBox="0 0 216 124" className="my-auto h-auto w-full max-w-64" aria-hidden="true">
         {CANDLES.map(([top, body, height, bottom, up], i) => (
-          <g key={i} className={`motion-safe:animate-candle ${up ? "text-[#ff5a4f]" : "text-[#4d9bff]"}`} style={{ animationDelay: `${i * 90}ms` }} fill="currentColor">
+          <g key={i} fill={up ? "#ff5a4f" : "#4d9bff"}>
             <rect x={i * 36 + 16} y={top} width="3" height={bottom - top} rx="1.5" />
             <rect x={i * 36 + 7} y={body} width="21" height={height} rx="4" />
           </g>
@@ -123,12 +144,14 @@ export default function Splash() {
         </div>
         <div className="mt-4 flex items-baseline justify-between gap-3 text-sm">
           <p role="status" className="truncate font-semibold">{status}</p>
-          <span className="num shrink-0 font-bold">{percent === null ? "" : `${percent}%`}</span>
+          <span id="splash-percent" suppressHydrationWarning className="num shrink-0 font-bold">{`${percent}%`}</span>
         </div>
-        <div role="progressbar" aria-label="앱 여는 중 (예상 진행)" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined} className="mt-2 h-2 overflow-hidden rounded-full bg-white/20">
+        <div role="progressbar" aria-label="앱 여는 중 (예상 진행)" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="mt-2 h-2 overflow-hidden rounded-full bg-white/20">
           <div
-            className={`h-full w-full origin-left rounded-full bg-white ${percent === null ? "animate-boot" : "transition-transform duration-200 ease-out"}`}
-            style={percent === null ? undefined : { transform: `scaleX(${percent / 100})` }}
+            id="splash-bar"
+            suppressHydrationWarning
+            className="h-full w-full origin-left rounded-full bg-white transition-transform duration-200 ease-out"
+            style={{ transform: `scaleX(${percent / 100})` }}
           />
         </div>
       </div>
@@ -137,6 +160,7 @@ export default function Splash() {
         <img src="/icon-192.png" alt="" width={28} height={28} className="rounded-lg" />
         주식 알리미
       </p>
+      <script dangerouslySetInnerHTML={{ __html: RESUME }} />
     </div>
   );
 }

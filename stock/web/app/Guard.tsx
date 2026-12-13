@@ -14,6 +14,11 @@ export function Guard() {
     return () => document.removeEventListener("touchstart", noop);
   }, []);
 
+  // 다음에 켤 때 대기 화면이 바로 뜨도록 (public/sw.js)
+  useEffect(() => {
+    navigator.serviceWorker?.register("/sw.js").catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (path !== "/login" && path !== "/setup") localStorage.removeItem("faceFails");
   }, [path]);
