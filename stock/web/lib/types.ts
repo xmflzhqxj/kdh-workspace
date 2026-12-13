@@ -113,6 +113,9 @@ export interface MarketEvent {
   since: string;
   last: string;
   ignored?: boolean;
+  war?: boolean; // 전쟁은 날짜가 지나도 종전·휴전까지 남는다
+  place?: string; // 우리 시장이 아닌 곳(OTHER)에서 어디의 일인지
+  ended?: string; // 종전·휴전을 확인한 때
 }
 
 /** 화면과 알림에 쓰는 최종 타이밍. 단계에서 나왔거나, 특정 상황이 단계를 덮었다. */

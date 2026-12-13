@@ -4,6 +4,7 @@ import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { MarketEvent, Position, Snapshot, Watch } from "@/lib/types";
+import { eventKey } from "@/lib/events";
 import { kindOf } from "@/lib/universe";
 import { RotateCw, Settings as Gear, Spinner } from "./icons";
 import LoadBar, { recordMs } from "./LoadBar";
@@ -105,16 +106,20 @@ function GearIcon() {
 }
 
 /** 세계 이슈를 사실만 한 문장씩 */
-function WorldIssues({ events, snapshot, thresholds }: { events: MarketEvent[]; snapshot: Snapshot | null; thresholds: Thresholds }) {
-  const lines: { key: string; text: string; link?: string }[] = events.map((e) => {
-    const nation = NATION[e.country];
+function WorldIssues({ events, snapshot, thresholds, onRemove }: { events: MarketEvent[]; snapshot: Snapshot | null; thresholds: Thresholds; onRemove: (key: string, text: string) => void }) {
+  const lines: { key: string; text: string; link?: string; removable?: boolean }[] = events.map((e) => {
+    const abroad = e.country === "OTHER";
+    const nation = abroad ? (e.place ?? "해외") : NATION[e.country];
+    const sell = abroad ? "" : `. ${nation} 주식은 매도타이밍입니다`;
     const text =
       e.type === "major"
-        ? `${nation}에 중대한 변수가 생겨 ${nation} 주식은 매도타이밍입니다`
+        ? e.war
+          ? `${nation} 전쟁이 이어지고 있습니다${sell}`
+          : `${nation}에 중대한 변수가 생겼습니다${sell}`
         : e.type === "cut"
           ? `${nation}이 금리를 내려 ${e.country === "US" ? "미국·한국" : nation} 주식은 매수타이밍입니다`
           : `${nation}이 금리를 올려 주식에는 부담입니다`;
-    return { key: `${e.type}:${e.country}`, text: `${text} · ${day(e.since)}부터`, link: e.link };
+    return { key: eventKey(e), text: `${text} · ${day(e.since)}부터`, link: e.link, removable: true };
   });
   const oil = snapshot?.oil;
   if (oil && Math.abs(oil.change) >= thresholds.oil) lines.push({ key: "oil", text: `국제 유가가 4주 동안 ${signed(oil.change, 1)} 움직였습니다` });
@@ -129,7 +134,10 @@ function WorldIssues({ events, snapshot, thresholds }: { events: MarketEvent[]; 
       ) : (
         <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6">
           {lines.map((l) => (
-            <li key={l.key}>{l.link ? <a href={l.link} target="_blank" rel="noreferrer" className="press rounded">{l.text}</a> : l.text}</li>
+            <li key={l.key}>
+              {l.link ? <a href={l.link} target="_blank" rel="noreferrer" className="press rounded">{l.text}</a> : l.text}
+              {l.removable && <button type="button" className="ml-1 min-h-11 rounded-lg px-2 text-xs font-semibold text-muted underline" onClick={() => onRemove(l.key, l.text)}>지우기</button>}
+            </li>
           ))}
         </ul>
       )}
@@ -401,7 +409,17 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
         </section>
       )}
 
-      <WorldIssues events={snapshot?.events ?? []} snapshot={snapshot} thresholds={thresholds} />
+      <WorldIssues
+        events={snapshot?.events ?? []}
+        snapshot={snapshot}
+        thresholds={thresholds}
+        onRemove={(key, text) => {
+          if (confirm(`잘못 읽었거나 이미 끝난 일이면 지웁니다.\n${text}`)) task.run(async () => {
+            await send("/api/events", { key });
+            refresh(); // 타이밍에서도 빼도록 다시 분석한다
+          });
+        }}
+      />
 
       <Tabs
         tab={tab}
