@@ -1,7 +1,8 @@
 "use client";
 
 import { startRegistration } from "@simplewebauthn/browser";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { outlook } from "@/lib/insight";
 import { PhaseBar, Timing } from "./PhaseBar";
 
 export { PhaseBar, Timing };
@@ -14,6 +15,19 @@ export const tone = (v: number) => (v > 0 ? "text-up" : v < 0 ? "text-down" : "t
 export const when = (iso: string) =>
   new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 export const monthDay = (w: string) => `${Number(w.slice(4, 6))}/${Number(w.slice(6, 8))}`;
+
+/** 실적발표 예상: 긍정은 빨강, 부정은 파랑. 색만으로 구분하지 않게 글자를 함께 쓴다 */
+export function Outlook({ growth, detail, side }: { growth: number | null | undefined; detail?: boolean; side?: number }) {
+  const o = outlook(growth);
+  const s = side || o.side; // 기사 제목에 호재·악재가 뚜렷하면 그것이 먼저다
+  const label = side ? (side > 0 ? "긍정" : "부정") : o.label;
+  return (
+    <span className={`num inline-block whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-bold ${s > 0 ? "bg-up-soft text-up" : s < 0 ? "bg-down-soft text-down" : "bg-soft text-muted ring-1 ring-line"}`}>
+      {label}
+      {detail && o.detail && ` · ${o.detail}`}
+    </span>
+  );
+}
 
 export async function send(url: string, body?: unknown, method = "POST") {
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -40,15 +54,54 @@ export function useTask() {
   return { message, busy, run };
 }
 
-export async function subscribePush() {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("이 화면에서는 알림을 켤 수 없습니다. 아이폰은 Safari 공유 버튼 → '홈 화면에 추가' 후, 그 아이콘으로 열어 눌러 주세요.");
-  if ((await Notification.requestPermission()) !== "granted") throw new Error("알림이 차단되어 있습니다. 휴대폰 설정 → 알림에서 허용해 주세요.");
-  await navigator.serviceWorker.register("/sw.js");
-  const reg = await navigator.serviceWorker.ready;
+const PUSH = "push-changed";
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+async function subscribe(reg: ServiceWorkerRegistration) {
   const { key } = await send("/api/push/key", undefined, "GET");
   const raw = atob(key.replace(/-/g, "+").replace(/_/g, "/"));
-  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+}
+
+async function ready() {
+  await navigator.serviceWorker.register("/sw.js");
+  return navigator.serviceWorker.ready;
+}
+
+/** 이 기기가 지금 알림을 받는 상태인가. 허용돼 있는데 주소가 사라졌으면 다시 만들고, 서버의 주소록도 맞춘다 */
+async function pushState() {
+  if (!canPush() || Notification.permission !== "granted") return false;
+  const reg = await ready();
+  const sub = (await reg.pushManager.getSubscription()) ?? (await subscribe(reg));
+  send("/api/push/subscribe", sub.toJSON()).catch(() => {});
+  return true;
+}
+
+/** null: 확인 중. 화면으로 돌아오거나 알림을 켜면 다시 확인한다 */
+export function usePush() {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === "visible") pushState().then(setOn, () => setOn(false));
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener(PUSH, check);
+    return () => {
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener(PUSH, check);
+    };
+  }, []);
+  return on;
+}
+
+export async function subscribePush() {
+  if (!canPush()) throw new Error("이 화면에서는 알림을 켤 수 없습니다. 아이폰은 Safari 공유 버튼 → '홈 화면에 추가' 후, 그 아이콘으로 열어 눌러 주세요.");
+  if ((await Notification.requestPermission()) !== "granted") throw new Error("알림이 차단되어 있습니다. 휴대폰 설정 → 알림에서 허용해 주세요.");
+  const reg = await ready();
+  const sub = await subscribe(reg);
   await send("/api/push/subscribe", sub.toJSON());
+  window.dispatchEvent(new Event(PUSH));
   const r = await send("/api/push/test");
   return r.sent ? "알림을 켰습니다. 확인용 알림을 보냈습니다." : "알림을 켰습니다.";
 }

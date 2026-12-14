@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { Usage } from "@/lib/ai";
 import type { Alert, Snapshot, Trade } from "@/lib/types";
 import { ChevronLeft, Spinner } from "../icons";
-import { money, monthDay, PhaseBar, registerFace, send, signed, subscribePush, tone, useTask, when, won } from "../shared";
+import { money, monthDay, PhaseBar, registerFace, send, signed, subscribePush, tone, usePush, useTask, when, won } from "../shared";
 
 interface Props {
   snapshot: Snapshot | null;
@@ -67,6 +67,7 @@ function Trades({ trades }: { trades: Trade[] }) {
 export default function SettingsView({ snapshot, alerts, expiry, passkeyCount, ai, usage, chat }: Props) {
   const router = useRouter();
   const task = useTask();
+  const push = usePush();
   const { busy, run, message } = task;
 
   return (
@@ -87,7 +88,11 @@ export default function SettingsView({ snapshot, alerts, expiry, passkeyCount, a
           <button className={`${wide} !bg-primary text-white`} disabled={busy} onClick={() => run(async () => { const r = await registerFace(); router.refresh(); return r; })}>
             Face ID 등록{passkeyCount ? ` (${passkeyCount}개 됨)` : ""}
           </button>
-          <button className={wide} disabled={busy} onClick={() => run(subscribePush)}>이 기기에서 알림 받기</button>
+          {push ? (
+            <p role="status" className="text-sm font-semibold">이 기기의 알림이 켜져 있습니다</p>
+          ) : (
+            <button className={wide} disabled={busy || push === null} onClick={() => run(subscribePush)}>이 기기에서 알림 받기</button>
+          )}
           <button
             className={wide}
             disabled={busy}

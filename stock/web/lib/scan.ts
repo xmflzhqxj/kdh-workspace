@@ -9,7 +9,7 @@ import { readSignal } from "./history";
 import { readHolders } from "./holders";
 import { crossCheck } from "./judge";
 import { kbSession, type KbSession } from "./kb";
-import { factorsFor, prune } from "./insight";
+import { factorsFor, listed, prune } from "./insight";
 import { fetchSeries } from "./market";
 import { fetchNews } from "./news";
 import { sendPush } from "./push";
@@ -225,7 +225,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     closes.set(i.symbol, stored?.weeks.slice(-104).map((w) => w.c) ?? []);
   });
   for (const i of items) {
-    i.cautions = cautionsFor(i, c, { macroNews, oil, rate }, live, total);
+    i.cautions = cautionsFor(i, c, { macroNews, oil, rate }, live.filter((e) => listed(e)), total);
     i.call = i.signal?.since ? decide(i, i.signal, live, c, i.call) : null;
     const entry = calendar[i.symbol];
     i.schedule = entry?.next ? { date: entry.next, estimate: entry.estimate, growth: entry.growth } : undefined;
@@ -394,7 +394,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     macroAt: freshMacro ? new Date().toISOString() : prev!.macroAt,
     trades,
     tradesAt,
-    events: live,
+    events: live.filter((e) => listed(e)),
     funds,
     turnaround,
     kbError,

@@ -9,6 +9,21 @@ export const kstDay = (at: number | string = Date.now()) => new Date(new Date(at
 export const daysUntil = (date: string, today = kstDay()) => Math.round((Date.parse(date) - Date.parse(today)) / DAY);
 export const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
+/** 세계 이슈에 보여줄 것. 전쟁은 끝날 때까지, 나머지(금리 결정·돌발 사건)는 그날과 다음 날만 */
+export function listed(e: MarketEvent, today = kstDay()) {
+  if (e.ignored) return false;
+  if (e.war) return !e.ended;
+  return kstDay(e.since) >= kstDay(Date.parse(today) - DAY);
+}
+
+/** 실적발표 예상이 좋은 쪽인지. growth: 증권사 예상 이익의 전년 같은 분기 대비. 2% 안쪽은 비슷한 것으로 본다 */
+export function outlook(growth: number | null | undefined) {
+  if (growth == null) return { side: 0, label: "예상치 없음", detail: "" };
+  const side = Math.abs(growth) < 0.02 ? 0 : Math.sign(growth);
+  const pct = Math.round(growth * 100);
+  return { side, label: side > 0 ? "긍정" : side < 0 ? "부정" : "비슷", detail: `이익 ${pct > 0 ? "+" : ""}${pct}% 예상` };
+}
+
 /** 주간 종가에서 swing 이상 꺾인 곳을 고점·저점으로 잡는다. 지금 값이 직전 고점(저점)을 넘었으면 그것도 센다 */
 export function pivots(closes: number[], swing = 0.1) {
   const highs: number[] = [];
@@ -88,6 +103,7 @@ export function factorsFor(g: Ground, today = kstDay()): Factor[] {
   if (s && left != null && left >= 0 && left <= 60) {
     const when = `${md(s.date)} 실적발표${s.estimate ? " 예정" : ""}(${left === 0 ? "오늘" : `${left}일 뒤`})`;
     if (s.growth == null) add("E-PRICED", "note", `${when}. 기대는 발표 전에 주가에 먼저 들어갑니다`);
+    else if (outlook(s.growth).side === 0) add("E-PRICED", "note", `${when}. 증권사는 1년 전과 비슷한 이익을 예상합니다`);
     else if (s.growth > 0) add("E-UP", left <= 1 ? "sell" : "note", `${when}. 증권사는 1년 전보다 이익 증가를 예상합니다. 지침: 공시날까지 보고 매도`);
     else add("E-DOWN", left <= 1 ? "buy" : "note", `${when}. 증권사는 1년 전보다 이익 감소를 예상합니다. 지침: 발표 하루 전 마감 직전이 매수 자리`);
   }
@@ -102,7 +118,7 @@ export function factorsFor(g: Ground, today = kstDay()): Factor[] {
   if (gain >= 80) add("E-KNOWN", "note", `1년 새 ${Math.round(gain)}% 올랐습니다. 몇 년 뒤의 기대까지 반영됐을 수 있습니다`);
 
   // "금리가 올랐다고 바로 팔지 않는다"는 말이라 매도타이밍일 때만 보여준다
-  const hike = g.events.some((e) => e.type === "hike" && (e.country === g.country || (g.country === "KR" && e.country === "US")));
+  const hike = g.events.some((e) => e.type === "hike" && listed(e, today) && (e.country === g.country || (g.country === "KR" && e.country === "US")));
   if (g.action === "매도" && (hike || (g.rateChange != null && g.rateChange >= 0.25 && g.country === "US"))) {
     add("E-RATE", "note", "금리가 올랐습니다. 예상된 인상은 주가가 먼저 오를 수 있어 금리만 보고 팔지는 않습니다");
   }

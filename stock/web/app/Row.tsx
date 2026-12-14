@@ -4,7 +4,7 @@ import { useState } from "react";
 import { stayed } from "@/lib/brief";
 import { shown } from "@/lib/engine";
 import type { Item, Month, News, Position, Holders } from "@/lib/types";
-import { money, monthDay, PhaseBar, send, signed, Timing, tone, when, won } from "./shared";
+import { money, monthDay, Outlook, PhaseBar, send, signed, Timing, tone, when, won } from "./shared";
 import History from "./History";
 import WeekCompare from "./WeekCompare";
 import { daysUntil, md } from "@/lib/insight";
@@ -80,7 +80,7 @@ function MonthTable({ month: m }: { month: Month }) {
   );
 }
 
-export function NewsList({ news }: { news: News[] }) {
+export function NewsList({ news, growth }: { news: News[]; growth?: number | null }) {
   if (!news.length) return <p className="py-2 text-sm text-muted">최근 3일 안에 찾은 뉴스가 없습니다.</p>;
   return (
     <ul className="divide-y divide-line">
@@ -89,7 +89,11 @@ export function NewsList({ news }: { news: News[] }) {
           <a href={n.link} target="_blank" rel="noreferrer" className="press block py-2.5 text-sm leading-6">
             {n.tone !== 0 && <b className={n.tone > 0 ? "text-up" : "text-down"}>{n.tone > 0 ? "호재 " : "악재 "}</b>}
             {n.title} <span className="num text-xs text-muted">{when(n.date)}</span>
-            {n.schedule && <span className="num ml-1.5 whitespace-nowrap rounded-md bg-card px-1.5 py-0.5 text-xs font-semibold">실적발표 {md(n.schedule)}</span>}
+            {n.schedule && (
+              <span className="num ml-1.5 whitespace-nowrap text-xs font-semibold">
+                실적발표 {md(n.schedule)} <Outlook growth={growth} side={n.tone} />
+              </span>
+            )}
           </a>
         </li>
       ))}
@@ -120,7 +124,7 @@ function HolderTable({ h }: { h: Holders }) {
 }
 
 /** 타이밍 옆에 함께 보는 근거 (STRATEGY.md 11·12장). 단계를 바꾸지 않고, 같은 쪽인지 반대쪽인지 글자로 적는다 */
-function Factors({ list, act }: { list: Factor[]; act: string }) {
+function Factors({ list, act, growth }: { list: Factor[]; act: string; growth?: number | null }) {
   const grounds = list.filter((f) => f.side !== "check");
   const checks = list.filter((f) => f.side === "check");
   const timing = act === "매수" || act === "매도";
@@ -142,6 +146,7 @@ function Factors({ list, act }: { list: Factor[]; act: string }) {
                 <li key={f.rule} className="text-sm leading-6">
                   <b className={`mr-1.5 text-xs ${color}`}>{text}</b>
                   {f.text}
+                  {/^E-(UP|DOWN|PRICED)$/.test(f.rule) && <span className="ml-1.5"><Outlook growth={growth} /></span>}
                 </li>
               );
             })}
@@ -200,7 +205,11 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
               {s && <span className={`ml-1.5 ${tone(s.day)}`}>{signed(s.day)}</span>}
             </span>
           )}
-          {left != null && left >= 0 && left <= 14 && <span className="num block text-xs font-semibold text-muted">실적발표 {md(view.schedule!.date)} · {left === 0 ? "오늘" : `${left}일 뒤`}</span>}
+          {left != null && left >= 0 && left <= 45 && (
+            <span className="num block text-xs font-semibold text-muted">
+              실적발표 {md(view.schedule!.date)}{left <= 14 && ` · ${left === 0 ? "오늘" : `${left}일 뒤`}`} <Outlook growth={view.schedule!.growth} />
+            </span>
+          )}
           {(t || heavy) && (
             <span className={`block text-xs font-semibold ${heavy ? "text-ink" : t!.dir === "down" ? "text-down" : "text-up"}`}>
               {heavy ? "⚠ 중대한 뉴스 확인" : `${t!.dir === "down" ? "하락장" : "상승장"} · ${t!.verdict}`}
@@ -247,7 +256,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
                 {!owned && (view.call.action === "매도" || view.call.action === "보유") && " 갖고 있지 않으니 사지 않고 기다립니다."}
               </p>
             )}
-            <Factors list={factors} act={act} />
+            <Factors list={factors} act={act} growth={view.schedule?.growth} />
             {s.month && <MonthTable month={s.month} />}
             {s.holders && <HolderTable h={s.holders} />}
             {s.ai && s.math && (
@@ -310,7 +319,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
         <div>
           <h3 className="text-sm font-bold">최근 뉴스</h3>
           {view.newsFailed && <p className="text-xs text-up">이번에는 뉴스를 못 불러와 직전 내용을 보여줍니다.</p>}
-          {news ? <NewsList news={news.slice(0, 3)} /> : <p role="status" className="py-2 text-sm text-muted">{lazy?.error ?? "뉴스를 불러오는 중"}</p>}
+          {news ? <NewsList news={news.slice(0, 3)} growth={view.schedule?.growth} /> : <p role="status" className="py-2 text-sm text-muted">{lazy?.error ?? "뉴스를 불러오는 중"}</p>}
         </div>
         {onRemove && <button type="button" className="btn text-down" onClick={onRemove}>관심 종목에서 빼기</button>}
       </div>

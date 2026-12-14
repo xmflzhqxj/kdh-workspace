@@ -2,6 +2,7 @@
  * 푸시는 장이 닫히기 1시간 전에 국내·미국 한 번씩만 보낸다. 분석은 그 사이에도 계속 돌고 바뀐 것은 모아 둔다.
  * 국내장(일본 종목 포함) 15:30 마감 → 14:30, 미국장 뉴욕 16:00 마감 → 15:00(한국 새벽 5시, 서머타임에는 4시).
  */
+import { outlook } from "./insight";
 import { actionOf, headline, shortName } from "./brief";
 import type { Item } from "./types";
 
@@ -71,8 +72,8 @@ export function tomorrow(market: Exchange, items: Item[], at = Date.now()) {
   return items
     .filter((i) => (i.qty > 0 || i.group) && exchangeOf(i.market) === market && i.schedule?.date.replace(/-/g, "") === day)
     .map((i) => {
-      const g = i.schedule!.growth;
-      const tip = g == null ? "" : g > 0 ? " · 증가 예상: 발표를 보고 매도" : " · 감소 예상: 오늘 마감 직전이 매수 자리";
+      const { side } = outlook(i.schedule!.growth);
+      const tip = side > 0 ? " · 긍정(이익 증가 예상): 발표를 보고 매도" : side < 0 ? " · 부정(이익 감소 예상): 오늘 마감 직전이 매수 자리" : "";
       return `📅 다음 거래일 실적발표 ${shortName(i)}${tip}`;
     });
 }

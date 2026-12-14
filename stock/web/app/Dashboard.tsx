@@ -6,19 +6,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MarketEvent, Position, Snapshot, Turnaround, Watch } from "@/lib/types";
 import { eventKey } from "@/lib/events";
 import { kindOf } from "@/lib/universe";
-import { daysUntil, md } from "@/lib/insight";
+import { daysUntil, listed, md, outlook } from "@/lib/insight";
 import Chat from "./Chat";
 import { RotateCw, Settings as Gear, Spinner } from "./icons";
 import LoadBar, { recordMs } from "./LoadBar";
 import { action, List, order, type View } from "./Row";
-import { registerFace, send, signed, subscribePush, Timing, tone, useTask, when, won } from "./shared";
+import { Outlook, registerFace, send, signed, subscribePush, Timing, tone, usePush, useTask, when, won } from "./shared";
 import { appReady } from "./Splash";
 import Tabs from "./Tabs";
-
-export interface Thresholds {
-  oil: number;
-  rate: number;
-}
 
 interface Props {
   account: { positions: Position[]; live: string | null; error?: string };
@@ -27,7 +22,6 @@ interface Props {
   top: Watch[];
   expiry: { date: string; days: number };
   passkeyCount: number;
-  thresholds: Thresholds;
 }
 
 /** 같은 회사의 다른 주식은 Top 10 에 있으면 관심에서 숨긴다 */
@@ -42,20 +36,27 @@ const day = (iso: string) => {
 function Schedules({ views, onPick }: { views: View[]; onPick: (v: View) => void }) {
   const list = views
     .map((v) => ({ v, left: v.schedule ? daysUntil(v.schedule.date) : -1 }))
-    .filter((x) => x.left >= 0 && x.left <= 45)
+    .filter((x) => x.left >= 0 && x.left <= 120)
     .sort((a, b) => a.left - b.left || Number(b.v.qty > 0) - Number(a.v.qty > 0));
   if (!list.length) return null;
+  const count = (side: number) => list.filter((x) => outlook(x.v.schedule!.growth).side === side).length;
   return (
     <details className="panel mt-3 overflow-hidden">
       <summary className="flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm">
         <b className="shrink-0">다가오는 실적발표 <span className="num text-muted">{list.length}</span></b>
-        <span className="num min-w-0 truncate text-xs text-muted">{md(list[0].v.schedule!.date)} {list[0].v.name}</span>
+        <span className="num min-w-0 truncate text-xs font-semibold">
+          <span className="text-up">긍정 {count(1)}</span>
+          <span className="ml-2 text-down">부정 {count(-1)}</span>
+        </span>
       </summary>
       <ul className="divide-y divide-line px-4 pb-2">
         {list.map(({ v, left }) => (
           <li key={v.symbol}>
             <button type="button" className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg text-left text-sm" onClick={() => onPick(v)}>
-              <span className="min-w-0 truncate">{v.name}{v.qty > 0 && <span className="ml-1.5 text-xs text-muted">보유</span>}</span>
+              <span className="min-w-0 py-1.5">
+                <span className="block truncate">{v.name}{v.qty > 0 && <span className="ml-1.5 text-xs text-muted">보유</span>}</span>
+                <Outlook growth={v.schedule!.growth} detail />
+              </span>
               <span className="num shrink-0 text-right text-xs text-muted"><b className="text-ink">{md(v.schedule!.date)}</b> {left === 0 ? "오늘" : `${left}일 뒤`}{v.schedule!.estimate ? " · 예정" : ""}</span>
             </button>
           </li>
@@ -117,16 +118,9 @@ function FaceCard({ onDone }: { onDone: () => void }) {
 
 /** 이 기기가 알림을 안 받고 있을 때만 보인다 */
 function PushCard() {
-  const [needed, setNeeded] = useState(false);
+  const on = usePush();
   const { message, busy, run } = useTask();
-  useEffect(() => {
-    (async () => {
-      const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
-      const sub = await reg?.pushManager?.getSubscription();
-      setNeeded(!sub);
-    })().catch(() => setNeeded(true));
-  }, []);
-  if (!needed) return null;
+  if (on !== false) return null;
   return (
     <section className="panel mt-3 p-4" aria-label="알림 켜기">
       <div className="flex items-center justify-between gap-3">
@@ -168,8 +162,8 @@ function GearIcon() {
 }
 
 /** 세계 이슈를 사실만 한 문장씩 */
-function WorldIssues({ events, snapshot, thresholds, onRemove }: { events: MarketEvent[]; snapshot: Snapshot | null; thresholds: Thresholds; onRemove: (key: string, text: string) => void }) {
-  const lines: { key: string; text: string; link?: string; removable?: boolean }[] = events.map((e) => {
+function WorldIssues({ events, onRemove }: { events: MarketEvent[]; onRemove: (key: string, text: string) => void }) {
+  const lines: { key: string; text: string; link?: string; removable?: boolean }[] = events.filter((e) => listed(e)).map((e) => {
     const abroad = e.country === "OTHER";
     const nation = abroad ? (e.place ?? "해외") : NATION[e.country];
     const sell = abroad ? "" : `. ${nation} 주식은 매도타이밍입니다`;
@@ -183,11 +177,6 @@ function WorldIssues({ events, snapshot, thresholds, onRemove }: { events: Marke
           : `${nation}이 금리를 올려 주식에는 부담입니다`;
     return { key: eventKey(e), text: `${text} · ${day(e.since)}부터`, link: e.link, removable: true };
   });
-  const oil = snapshot?.oil;
-  if (oil && Math.abs(oil.change) >= thresholds.oil) lines.push({ key: "oil", text: `국제 유가가 4주 동안 ${signed(oil.change, 1)} 움직였습니다` });
-  const rate = snapshot?.rate;
-  if (rate && Math.abs(rate.change) >= thresholds.rate) lines.push({ key: "rate", text: `미국 10년물 금리가 3개월 동안 ${Math.abs(rate.change).toFixed(2)}%p ${rate.change > 0 ? "올랐습니다" : "내렸습니다"}` });
-
   return (
     <section className="panel mt-3 px-4 py-3" aria-labelledby="world">
       <h2 id="world" className="text-sm font-bold">세계 이슈</h2>
@@ -207,7 +196,7 @@ function WorldIssues({ events, snapshot, thresholds, onRemove }: { events: Marke
   );
 }
 
-export default function Dashboard({ account: saved, snapshot, watch, top, expiry, passkeyCount, thresholds }: Props) {
+export default function Dashboard({ account: saved, snapshot, watch, top, expiry, passkeyCount }: Props) {
   const router = useRouter();
   const task = useTask();
   const [tab, setTab] = useState(0);
@@ -469,8 +458,6 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
 
       <WorldIssues
         events={snapshot?.events ?? []}
-        snapshot={snapshot}
-        thresholds={thresholds}
         onRemove={(key, text) => {
           if (confirm(`잘못 읽었거나 이미 끝난 일이면 지웁니다.\n${text}`)) task.run(async () => {
             await send("/api/events", { key });

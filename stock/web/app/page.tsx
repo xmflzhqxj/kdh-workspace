@@ -1,7 +1,6 @@
 import { db } from "@/lib/db";
 import { daysLeft } from "@/lib/expiry";
 import { passkeys } from "@/lib/passkey";
-import { loadStrategy } from "@/lib/strategy";
 import type { Position, Snapshot, Watch } from "@/lib/types";
 import Dashboard from "./Dashboard";
 
@@ -19,6 +18,5 @@ export default async function Page() {
     passkeys(),
   ]);
   const account = { positions: (live?.positions ?? saved ?? []).filter((p) => p.market !== "FUND"), live: live?.at ?? null };
-  const { oilMovePct: oil, rateMovePoint: rate } = loadStrategy().config;
-  return <Dashboard account={account} snapshot={snapshot} watch={watch ?? []} top={top?.list ?? []} expiry={expiry} passkeyCount={keys.length} thresholds={{ oil, rate }} />;
+  return <Dashboard account={account} snapshot={snapshot} watch={watch ?? []} top={top?.list ?? []} expiry={expiry} passkeyCount={keys.length} />;
 }
