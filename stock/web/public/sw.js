@@ -1,5 +1,5 @@
 // 앱을 켜면 서버를 기다리지 않고 저장해 둔 대기 화면(launch.html)부터 보여준다. 잔고가 보이는 화면은 저장하지 않는다.
-const SHELL = "shell-2";
+const SHELL = "shell-3";
 const FILES = ["/launch.html", "/icon-192.png"];
 
 self.addEventListener("install", (event) => event.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));

@@ -15,6 +15,7 @@ interface Props {
   passkeyCount: number;
   ai: boolean;
   usage: Usage | null;
+  chat: { date: string; n: number } | null;
 }
 
 const wide = "btn flex min-h-12 w-full items-center justify-center gap-2";
@@ -63,7 +64,7 @@ function Trades({ trades }: { trades: Trade[] }) {
   );
 }
 
-export default function SettingsView({ snapshot, alerts, expiry, passkeyCount, ai, usage }: Props) {
+export default function SettingsView({ snapshot, alerts, expiry, passkeyCount, ai, usage, chat }: Props) {
   const router = useRouter();
   const task = useTask();
   const { busy, run, message } = task;
@@ -74,7 +75,7 @@ export default function SettingsView({ snapshot, alerts, expiry, passkeyCount, a
         <Link href="/" prefetch aria-label="뒤로" className="press relative flex h-11 w-11 items-center justify-center rounded-full">
           <BackIcon />
         </Link>
-        <h1 className="text-lg font-bold">설정</h1>
+        <h1 className="text-xl font-bold">설정</h1>
       </header>
 
       <div className="space-y-3">
@@ -141,6 +142,7 @@ export default function SettingsView({ snapshot, alerts, expiry, passkeyCount, a
           <p className="text-sm leading-6">
             {ai ? <b>켜져 있습니다.</b> : <><b>꺼져 있습니다.</b> Gemini API 키를 넣으면 켜집니다. 지금은 수학 계산만 씁니다.</>}
           </p>
+          {chat && <p className="num text-xs leading-5 text-muted">상담 채팅: {chat.date} {chat.n}번 사용 (앱은 하루 200번에서 멈춤). 좋은 모델(Flash)을 하루 20번 먼저 쓰고, 그 뒤는 Flash Lite 를 씁니다. 날짜는 태평양 시간 기준입니다.</p>}
           {usage && <p className="num text-xs leading-5 text-muted">{usage.date} 사용 {usage.n}번{usage.model ? ` · ${usage.model}` : ""}. 앱은 하루 100번에서 멈춥니다. 무료 한도는 하루 500번입니다.</p>}
           {snapshot?.opinion && <p className="whitespace-pre-line text-sm leading-6"><b>AI 의견</b> {snapshot.opinion}</p>}
         </Card>

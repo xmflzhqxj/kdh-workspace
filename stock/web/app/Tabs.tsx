@@ -64,8 +64,8 @@ export default function Tabs({ tabs, tab, onTab }: { tabs: Tab[]; tab: number; o
   return (
     <>
       <div className="sticky top-0 z-10 -mx-4 mt-4 bg-canvas px-4 py-2">
-        <div role="tablist" aria-label="종목 구분" className="relative grid rounded-2xl bg-line/70 p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
-          <span ref={pill} aria-hidden="true" className="absolute inset-y-1 left-1 rounded-xl bg-primary shadow-card" style={{ width: `calc((100% - 0.5rem) / ${tabs.length})` }} />
+        <div role="tablist" aria-label="종목 구분" className="relative grid rounded-2xl bg-card p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+          <span ref={pill} aria-hidden="true" className="absolute inset-y-1 left-1 rounded-xl bg-white shadow-[0_1px_2px_rgb(0_0_0/10%),0_3px_10px_-2px_rgb(0_0_0/14%)]" style={{ width: `calc((100% - 0.5rem) / ${tabs.length})` }} />
           {tabs.map((t, i) => (
             <button
               key={t.name}
@@ -82,12 +82,12 @@ export default function Tabs({ tabs, tab, onTab }: { tabs: Tab[]; tab: number; o
                 select(next);
                 document.getElementById(`tab-${next}`)?.focus();
               }}
-              className={`flex min-h-12 flex-col items-center justify-center rounded-xl text-sm font-semibold transition-colors duration-150 ${near === i ? "text-white" : "text-muted"}`}
+              className={`flex min-h-12 flex-col items-center justify-center rounded-xl text-sm font-semibold transition-colors duration-150 ${near === i ? "text-ink" : "text-muted"}`}
             >
               <span className="relative whitespace-nowrap">{t.name}</span>
               <span className="num relative flex h-4 gap-1 whitespace-nowrap text-[0.6875rem] font-bold leading-4">
-                {t.sell > 0 && <span className={near === i ? "" : "text-down"}>매도 {t.sell}</span>}
-                {t.buy > 0 && <span className={near === i ? "" : "text-up"}>매수 {t.buy}</span>}
+                {t.sell > 0 && <span className="text-down">매도 {t.sell}</span>}
+                {t.buy > 0 && <span className="text-up">매수 {t.buy}</span>}
               </span>
             </button>
           ))}

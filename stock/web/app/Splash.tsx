@@ -11,7 +11,7 @@ import { estimate, expectedMs, recordMs } from "./LoadBar";
  * layout 에 있어 화면이 바뀌어도 다시 뜨지 않고, 첫 화면(/)으로 앱을 켤 때만 보인다.
  */
 const CAP = 70000; // 앱 코드가 신호를 못 보내도 화면을 가리지 않는다
-const NAVY = "#031d38";
+const PAPER = "#ffffff";
 const CANDLES = [
   // [심지 위, 몸통 위, 몸통 높이, 심지 아래, 상승]
   [70, 82, 26, 118, false],
@@ -63,7 +63,7 @@ export default function Splash() {
     const since = () => Date.now() - from.start; // 첫 화면이 그려진 때부터
     const meta = document.querySelector('meta[name="theme-color"]');
     const color = meta?.getAttribute("content");
-    meta?.setAttribute("content", NAVY);
+    meta?.setAttribute("content", PAPER);
     const expected = expectedMs("open", 1000);
     let over = false;
     let hide: ReturnType<typeof setTimeout>;
@@ -107,20 +107,20 @@ export default function Splash() {
   return (
     <div
       data-splash
-      className={`splash fixed inset-0 z-50 flex touch-none flex-col items-center px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] text-center text-white transition-opacity delay-100 duration-150 ease-out ${done ? "pointer-events-none opacity-0" : "opacity-100"}`}
-      style={{ background: NAVY }}
+      className={`splash fixed inset-0 z-50 flex touch-none flex-col items-center px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] text-center text-ink transition-opacity delay-100 duration-150 ease-out ${done ? "pointer-events-none opacity-0" : "opacity-100"}`}
+      style={{ background: PAPER }}
     >
       <p className="mt-[8dvh] text-[2rem] font-extrabold leading-[1.3] tracking-[-0.03em]">
         사고팔 타이밍,
         <br />
-        <span className="text-[#ffc21a]">주식 알리미</span>가
+        <span className="text-up">주식 알리미</span>가
         <br />
         먼저 살펴봅니다
       </p>
 
       <svg viewBox="0 0 216 124" className="my-auto h-auto w-full max-w-64" aria-hidden="true">
         {CANDLES.map(([top, body, height, bottom, up], i) => (
-          <g key={i} fill={up ? "#ff5a4f" : "#4d9bff"}>
+          <g key={i} fill={up ? "#ff3b30" : "#007aff"}>
             <rect x={i * 36 + 16} y={top} width="3" height={bottom - top} rx="1.5" />
             <rect x={i * 36 + 7} y={body} width="21" height={height} rx="4" />
           </g>
@@ -130,20 +130,20 @@ export default function Splash() {
       <div className="w-full max-w-sm">
         <div className="flex min-h-11 items-center justify-center">
           {slow ? (
-            <button type="button" className="btn !bg-white/15 text-white" onClick={() => finish.current()}>저장된 값으로 바로 보기</button>
+            <button type="button" className="btn !bg-card" onClick={() => finish.current()}>저장된 값으로 바로 보기</button>
           ) : (
-            <p className="text-sm text-white/75">알림은 평일 장 마감 1시간 전에 옵니다.</p>
+            <p className="text-sm text-muted">알림은 평일 장 마감 1시간 전에 옵니다.</p>
           )}
         </div>
         <div className="mt-4 flex items-baseline justify-between gap-3 text-sm">
           <p role="status" className="truncate font-semibold">{status}</p>
           <span id="splash-percent" suppressHydrationWarning className="num shrink-0 font-bold">{`${percent}%`}</span>
         </div>
-        <div role="progressbar" aria-label="앱 여는 중 (예상 진행)" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="mt-2 h-2 overflow-hidden rounded-full bg-white/20">
+        <div role="progressbar" aria-label="앱 여는 중 (예상 진행)" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="mt-2 h-2 overflow-hidden rounded-full bg-line">
           <div
             id="splash-bar"
             suppressHydrationWarning
-            className="h-full w-full origin-left rounded-full bg-white transition-transform duration-200 ease-out"
+            className="h-full w-full origin-left rounded-full bg-ink transition-transform duration-200 ease-out"
             style={{ transform: `scaleX(${percent / 100})` }}
           />
         </div>

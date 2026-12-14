@@ -7,10 +7,12 @@ import type { Item, Month, News, Position, Holders } from "@/lib/types";
 import { money, monthDay, PhaseBar, send, signed, Timing, tone, when, won } from "./shared";
 import History from "./History";
 import WeekCompare from "./WeekCompare";
+import { daysUntil, md } from "@/lib/insight";
+import type { Factor } from "@/lib/types";
 
 /** 화면의 한 줄: 방금 읽은 잔고 + 마지막 분석 결과 */
 export type View = Position &
-  Partial<Pick<Item, "signal" | "call" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error">> & { kind: Item["kind"]; rank?: number; group?: string };
+  Partial<Pick<Item, "signal" | "call" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error" | "schedule" | "factors">> & { kind: Item["kind"]; rank?: number; group?: string };
 
 export const action = (v: View) => (v.signal ? shown(v.call?.action ?? v.signal.action, v.qty > 0) : null);
 /** 팔 것, 살 것, 나머지 순 */
@@ -87,6 +89,7 @@ export function NewsList({ news }: { news: News[] }) {
           <a href={n.link} target="_blank" rel="noreferrer" className="press block py-2.5 text-sm leading-6">
             {n.tone !== 0 && <b className={n.tone > 0 ? "text-up" : "text-down"}>{n.tone > 0 ? "호재 " : "악재 "}</b>}
             {n.title} <span className="num text-xs text-muted">{when(n.date)}</span>
+            {n.schedule && <span className="num ml-1.5 whitespace-nowrap rounded-md bg-card px-1.5 py-0.5 text-xs font-semibold">실적발표 {md(n.schedule)}</span>}
           </a>
         </li>
       ))}
@@ -116,6 +119,45 @@ function HolderTable({ h }: { h: Holders }) {
   );
 }
 
+/** 타이밍 옆에 함께 보는 근거 (STRATEGY.md 11·12장). 단계를 바꾸지 않고, 같은 쪽인지 반대쪽인지 글자로 적는다 */
+function Factors({ list, act }: { list: Factor[]; act: string }) {
+  const grounds = list.filter((f) => f.side !== "check");
+  const checks = list.filter((f) => f.side === "check");
+  const timing = act === "매수" || act === "매도";
+  const label = (side: Factor["side"]) => {
+    if (side === "note") return ["주의", "text-ink"];
+    const word = side === "buy" ? "매수" : "매도";
+    const color = side === "buy" ? "text-up" : "text-down";
+    return timing ? [word === act ? "같은 방향" : "반대 방향", color] : [`${word} 쪽`, color];
+  };
+  return (
+    <>
+      {grounds.length > 0 && (
+        <div className="mt-2 border-t border-line pt-2">
+          <h4 className="text-xs font-semibold text-muted">함께 보는 근거</h4>
+          <ul className="mt-1 space-y-1.5">
+            {grounds.map((f) => {
+              const [text, color] = label(f.side);
+              return (
+                <li key={f.rule} className="text-sm leading-6">
+                  <b className={`mr-1.5 text-xs ${color}`}>{text}</b>
+                  {f.text}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {checks.length > 0 && (
+        <div className="mt-2 border-t border-line pt-2">
+          <h4 className="text-xs font-semibold text-muted">{act === "매수" ? "사기" : "팔기"} 전에 확인</h4>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6">{checks.map((f) => <li key={f.rule}>{f.text}</li>)}</ul>
+        </div>
+      )}
+    </>
+  );
+}
+
 function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
   const s = view.signal;
   const t = view.trend;
@@ -129,6 +171,12 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
   const news = view.newsAt ? (view.news ?? []) : lazy?.news;
   const week = s?.weeks[s.weeks.length - 1];
   const heavy = view.cautions?.some((c) => c.startsWith("중대한"));
+  const left = view.schedule ? daysUntil(view.schedule.date) : null;
+  // [R-LOSS] 잃은 돈 되찾기는 KB 값이 있는 화면에서만 따진다
+  const factors: Factor[] = [
+    ...(view.factors ?? []),
+    ...(pnl != null && pnl <= -15 ? [{ rule: "R-LOSS", side: "note" as const, text: `산 값보다 ${Math.abs(pnl).toFixed(0)}% 낮습니다. 되찾으려고 더 사지 말고, 지금이라도 새로 살지 따져 보세요 (금기 3, 권고 7)` }] : []),
+  ];
 
   return (
     <details
@@ -152,6 +200,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
               {s && <span className={`ml-1.5 ${tone(s.day)}`}>{signed(s.day)}</span>}
             </span>
           )}
+          {left != null && left >= 0 && left <= 14 && <span className="num block text-xs font-semibold text-muted">실적발표 {md(view.schedule!.date)} · {left === 0 ? "오늘" : `${left}일 뒤`}</span>}
           {(t || heavy) && (
             <span className={`block text-xs font-semibold ${heavy ? "text-ink" : t!.dir === "down" ? "text-down" : "text-up"}`}>
               {heavy ? "⚠ 중대한 뉴스 확인" : `${t!.dir === "down" ? "하락장" : "상승장"} · ${t!.verdict}`}
@@ -198,6 +247,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
                 {!owned && (view.call.action === "매도" || view.call.action === "보유") && " 갖고 있지 않으니 사지 않고 기다립니다."}
               </p>
             )}
+            <Factors list={factors} act={act} />
             {s.month && <MonthTable month={s.month} />}
             {s.holders && <HolderTable h={s.holders} />}
             {s.ai && s.math && (

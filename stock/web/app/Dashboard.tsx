@@ -3,9 +3,11 @@
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MarketEvent, Position, Snapshot, Watch } from "@/lib/types";
+import type { MarketEvent, Position, Snapshot, Turnaround, Watch } from "@/lib/types";
 import { eventKey } from "@/lib/events";
 import { kindOf } from "@/lib/universe";
+import { daysUntil, md } from "@/lib/insight";
+import Chat from "./Chat";
 import { RotateCw, Settings as Gear, Spinner } from "./icons";
 import LoadBar, { recordMs } from "./LoadBar";
 import { action, List, order, type View } from "./Row";
@@ -35,6 +37,66 @@ const day = (iso: string) => {
   const d = new Date(Date.parse(iso) + 9 * 3600e3);
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
 };
+
+/** 핵심 일정: 보유·관심 종목의 실적발표 (45일 안) */
+function Schedules({ views, onPick }: { views: View[]; onPick: (v: View) => void }) {
+  const list = views
+    .map((v) => ({ v, left: v.schedule ? daysUntil(v.schedule.date) : -1 }))
+    .filter((x) => x.left >= 0 && x.left <= 45)
+    .sort((a, b) => a.left - b.left || Number(b.v.qty > 0) - Number(a.v.qty > 0));
+  if (!list.length) return null;
+  return (
+    <details className="panel mt-3 overflow-hidden">
+      <summary className="flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm">
+        <b className="shrink-0">다가오는 실적발표 <span className="num text-muted">{list.length}</span></b>
+        <span className="num min-w-0 truncate text-xs text-muted">{md(list[0].v.schedule!.date)} {list[0].v.name}</span>
+      </summary>
+      <ul className="divide-y divide-line px-4 pb-2">
+        {list.map(({ v, left }) => (
+          <li key={v.symbol}>
+            <button type="button" className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg text-left text-sm" onClick={() => onPick(v)}>
+              <span className="min-w-0 truncate">{v.name}{v.qty > 0 && <span className="ml-1.5 text-xs text-muted">보유</span>}</span>
+              <span className="num shrink-0 text-right text-xs text-muted"><b className="text-ink">{md(v.schedule!.date)}</b> {left === 0 ? "오늘" : `${left}일 뒤`}{v.schedule!.estimate ? " · 예정" : ""}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** [E-TURN] 앞으로 뜰 분야의 적자 회사 중 매출이 늘거나 영업 현금이 들어오는 곳 */
+function Turnarounds({ list }: { list: Turnaround[] }) {
+  if (!list.length) return null;
+  const sectors = [...new Set(list.map((t) => t.sector))];
+  const pct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
+  return (
+    <details className="panel mt-3 overflow-hidden">
+      <summary className="min-h-12 px-4 py-3.5 text-sm font-semibold">턴어라운드 후보 <span className="num text-muted">{list.length}</span></summary>
+      <div className="space-y-3 px-4 pb-4">
+        <p className="text-xs leading-5 text-muted">지금 적자지만 매출이 늘거나 영업에서 현금이 들어오는 회사입니다. 파산 위험이 있으니 조금만 넣습니다. 추천이 아니라 살펴볼 목록입니다.</p>
+        {sectors.map((s) => (
+          <div key={s}>
+            <h3 className="text-sm font-bold">{s}</h3>
+            <ul className="divide-y divide-line">
+              {list.filter((t) => t.sector === s).map((t) => (
+                <li key={t.symbol} className="py-2 text-sm">
+                  <b>{t.name}</b> <span className="num text-xs text-muted">{t.symbol}</span>
+                  <span className="num block text-xs leading-5 text-muted">
+                    순이익률 {pct(t.margin)}
+                    {t.revenue != null && ` · 매출 ${pct(t.revenue)}`}
+                    {t.cashflow != null && ` · 영업현금 ${t.cashflow > 0 ? "들어옴" : "나감"}`}
+                    {t.debt != null && ` · 부채비율 ${Math.round(t.debt)}%${t.debt > 200 ? " (높음)" : ""}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 /** 아직 Face ID 를 하나도 등록하지 않았으면 여기서 바로 켤 수 있게 한다 */
 function FaceCard({ onDone }: { onDone: () => void }) {
@@ -221,7 +283,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     let dist = 0;
     const onStart = (e: TouchEvent) => {
       // 대기 화면 위에서 당긴 것은 무시한다
-      start = !(e.target as Element).closest("[data-splash]") && window.scrollY <= 0 && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+      start = !(e.target as Element).closest("[data-splash], [data-chat]") && window.scrollY <= 0 && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
       dist = 0;
     };
     const onMove = (e: TouchEvent) => {
@@ -280,6 +342,8 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       newsAt: i?.newsAt,
       newsFailed: i?.newsFailed,
       cautions: i?.cautions,
+      schedule: i?.schedule,
+      factors: i?.factors,
       error: i?.error,
     };
   };
@@ -331,10 +395,10 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       reload();
     });
   };
-  const iconButton = "relative flex h-11 w-11 items-center justify-center rounded-full text-ink";
+  const iconButton = "relative flex h-11 w-11 items-center justify-center rounded-full bg-card text-ink";
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-16 pt-[max(1rem,env(safe-area-inset-top))]">
+    <main className="mx-auto max-w-2xl px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-[max(0.5rem,env(safe-area-inset-top))] z-30 flex justify-center"
@@ -346,11 +410,8 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       </div>
 
       <header className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg font-bold">주식 알리미</h1>
-          <p className="num flex items-center gap-1 text-xs text-muted">{syncing && <Spinner />}{account.live ? `KB ${when(account.live)}` : account.error ? "KB 잔고 못 읽음" : "KB 확인 중"}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
-        </div>
-        <div className="flex shrink-0 items-center">
+        <h1 className="min-w-0 text-[2rem] font-bold leading-tight tracking-tight">주식 알리미</h1>
+        <div className="flex shrink-0 items-center gap-2">
           <Link href="/settings" prefetch aria-label="설정" className={`press ${iconButton}`}>
             <GearIcon />
           </Link>
@@ -360,6 +421,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
           </button>
         </div>
       </header>
+      <p className="num mt-0.5 flex items-center gap-1 text-xs text-muted">{syncing && <Spinner />}{account.live ? `KB ${when(account.live)}` : account.error ? "KB 잔고 못 읽음" : "KB 확인 중"}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
 
       {stale && !refreshing && (
         <div role="status" className="panel mt-3 flex items-center justify-between gap-3 px-4 py-3">
@@ -417,6 +479,8 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
         }}
       />
 
+      <Schedules views={[...owned, ...[...topList, ...watched].filter((v) => !mine.has(v.symbol) && watch.some((w) => w.symbol === v.symbol))]} onPick={jump} />
+
       <Tabs
         tab={tab}
         onTab={setTab}
@@ -452,6 +516,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
                   })}
                 </div>
                 <List views={watched.filter((v) => (v.group ?? "기타") === current)} empty="살까 지켜보는 종목을 추가해 두면 매수타이밍을 알려드립니다." onRemove={remove} />
+                <Turnarounds list={snapshot?.turnaround ?? []} />
                 <details className="panel mt-3 overflow-hidden">
                   <summary className="min-h-12 px-4 py-3.5 text-sm font-semibold">+ 종목 추가하기</summary>
                   <div className="px-4 pb-3"><AddWatch onDone={reload} /></div>
@@ -465,6 +530,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       <PushCard />
       {passkeyCount === 0 && <FaceCard onDone={reload} />}
       <p className="mt-4 text-xs leading-5 text-muted">참고용 신호입니다. 매매는 KB증권에서 직접 확인하고 해 주세요.</p>
+      <Chat example={owned.find((v) => v.kind === "stock")?.name} />
     </main>
   );
 }

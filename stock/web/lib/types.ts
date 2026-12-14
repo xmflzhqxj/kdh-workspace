@@ -50,6 +50,32 @@ export interface News {
   date: string;
   tone: -1 | 0 | 1;
   major: boolean;
+  schedule?: string; // 이 뉴스가 기대하는 실적발표 예정일 YYYY-MM-DD
+}
+
+/** 핵심 일정은 실적발표 하나만 본다 (STRATEGY.md 11장) */
+export interface Schedule {
+  date: string; // YYYY-MM-DD, 거래소 현지 날짜
+  estimate: boolean; // 확정 전 예정일
+  growth: number | null; // 증권사 예상 이익의 전년 같은 분기 대비 (0.2 = +20%)
+}
+
+/** 단계를 덮지 않는 근거. buy/sell 은 어느 쪽을 거드는지, note 는 주의, check 는 사고팔기 전 확인 */
+export interface Factor {
+  rule: string; // STRATEGY.md 규칙 ID
+  side: "buy" | "sell" | "note" | "check";
+  text: string;
+}
+
+export interface Turnaround {
+  symbol: string;
+  name: string;
+  sector: string;
+  market: "KR" | "US" | "JP";
+  margin: number; // 순이익률 (음수 = 적자)
+  revenue: number | null; // 매출 증가율
+  cashflow: number | null; // 영업현금흐름
+  debt: number | null; // 부채비율 %
 }
 
 export interface WeekSummary {
@@ -151,6 +177,8 @@ export interface Item extends Position {
   newsAt?: string;
   newsFailed?: boolean;
   cautions: string[];
+  schedule?: Schedule;
+  factors?: Factor[];
   error?: string;
 }
 
@@ -168,6 +196,7 @@ export interface Snapshot {
   events?: MarketEvent[];
   funds?: { date: string; deposit: number; depositDiff: number; credit: number; creditDiff: number }; // 10억원
   opinion?: string;
+  turnaround?: Turnaround[];
   kbError?: string;
 }
 

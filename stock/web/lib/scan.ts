@@ -1,5 +1,6 @@
 import { opinion } from "./ai";
 import { headline } from "./brief";
+import { readCalendar } from "./calendar";
 import { db } from "./db";
 import { compose, due, exchangeOf, openToday, type Pending } from "./digest";
 import { countryOf, decide, severeNews, shown } from "./engine";
@@ -8,12 +9,14 @@ import { readSignal } from "./history";
 import { readHolders } from "./holders";
 import { crossCheck } from "./judge";
 import { kbSession, type KbSession } from "./kb";
+import { factorsFor, prune } from "./insight";
 import { fetchSeries } from "./market";
 import { fetchNews } from "./news";
 import { sendPush } from "./push";
 import { loadStrategy, type Config } from "./strategy";
 import type { Action, Item, MarketEvent, News, Position, Signal, Snapshot, Trend, Watch } from "./types";
-import { kindOf, top10 } from "./universe";
+import { screen } from "./turnaround";
+import { isCompany, kindOf, top10 } from "./universe";
 
 const INDICES = [["^KS11", "코스피"], ["^GSPC", "S&P500"], ["^IXIC", "나스닥"]] as const;
 const MACRO = ["기준금리 결정", "전쟁 휴전 증시", "정부 정책 발표 증시", "국제 유가 증시"];
@@ -62,7 +65,7 @@ function cautionsFor(item: Item, c: Config, snap: Pick<Snapshot, "macroNews" | "
   if (severe) out.push(`중대한 뉴스: ${severe.title}`);
   const country = countryOf(item.name, item.market);
   for (const e of events) {
-    if (e.type === "hike" && (e.country === country || (country === "KR" && e.country === "US"))) out.push(`${NATION[e.country]}이 금리를 올렸습니다. 주식시장에는 부담입니다`);
+    if (e.type === "hike" && (e.country === country || (country === "KR" && e.country === "US"))) out.push(`${NATION[e.country]}이 금리를 올렸습니다. 부담이지만 예상된 인상은 주가가 먼저 오를 수 있어 이것만 보고 팔지는 않습니다`);
     if (e.type === "major") out.push(`중대한 변수 뉴스: ${e.title}`);
   }
   if (snap.oil && Math.abs(snap.oil.change) >= c.oilMovePct) out.push(`국제 유가가 4주 동안 ${signed(snap.oil.change)} 움직였습니다`);
@@ -210,11 +213,37 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     await db.set("events", events);
   }
   const live = events.filter((e) => active(e));
+
+  // 6-1) 핵심 일정(실적발표): 보유 → 관심 → Top 10 순서로 하루 한 번. 못 읽어도 분석은 계속한다
+  const firms = items.filter((i) => i.kind === "stock" || isCompany(i.name)).sort((a, b) => Number(b.qty > 0) - Number(a.qty > 0) || Number(!!b.group) - Number(!!a.group));
+  const calendar = await readCalendar(firms).catch((): Awaited<ReturnType<typeof readCalendar>> => ({}));
+
   const total = items.reduce((sum, i) => sum + i.valueKrw, 0);
   for (const i of items) {
     i.cautions = cautionsFor(i, c, { macroNews, oil, rate }, live, total);
     i.call = i.signal?.since ? decide(i, i.signal, live, c, i.call) : null;
+    const entry = calendar[i.symbol];
+    i.schedule = entry?.next ? { date: entry.next, estimate: entry.estimate, growth: entry.growth } : undefined;
+    i.news = prune(i.news, entry?.next ?? null, entry?.last ?? null);
+    if (!i.signal?.since || !i.call) {
+      i.factors = [];
+      continue;
+    }
+    const stored = await db.get<{ weeks: { c: number }[] }>(`hist:${i.symbol}`);
+    i.factors = factorsFor({
+      closes: stored?.weeks.slice(-104).map((w) => w.c) ?? [],
+      schedule: i.schedule,
+      events: live,
+      rateChange: rate?.change ?? null,
+      country: countryOf(i.name, i.market),
+      action: shown(i.call.action, i.qty > 0),
+    });
   }
+
+  const turnaround = await screen(
+    watch.map((w) => ({ symbol: w.symbol, name: w.name, group: w.group ?? "기타" })).filter((w) => kindOf(w.name) === "stock"),
+    async (symbol) => (await db.get<{ ticker: string }>(`hist:${symbol}`))?.ticker ?? null,
+  ).catch(() => prev?.turnaround ?? []);
 
   // 7) 매매 내역은 6시간마다
   let trades = prev?.trades ?? [];
@@ -292,6 +321,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       `${s.phase} ${bars(s.phase)} · 최근 1주 ${signed(week.change)}, 거래량 평소의 ${week.vol.toFixed(1)}배`,
       i.call!.why,
       strategy.rules[i.call!.rule],
+      ...(i.factors ?? []).filter((f) => f.side !== "check").map((f) => `근거: ${f.text}`),
       ...i.cautions.map((t) => `확인: ${t}`),
     ].filter(Boolean).join("\n");
   };
@@ -362,6 +392,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     tradesAt,
     events: live,
     funds,
+    turnaround,
     kbError,
   };
   const changed = alerts.filter((a) => shown(a.item.call!.action, a.item.qty > 0) !== "기다림").map((a) => a.item);
