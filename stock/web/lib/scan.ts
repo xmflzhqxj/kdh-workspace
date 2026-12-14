@@ -219,6 +219,11 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   const calendar = await readCalendar(firms).catch((): Awaited<ReturnType<typeof readCalendar>> => ({}));
 
   const total = items.reduce((sum, i) => sum + i.valueKrw, 0);
+  const closes = new Map<string, number[]>();
+  await pool(items, 8, async (i) => {
+    const stored = await db.get<{ weeks: { c: number }[] }>(`hist:${i.symbol}`);
+    closes.set(i.symbol, stored?.weeks.slice(-104).map((w) => w.c) ?? []);
+  });
   for (const i of items) {
     i.cautions = cautionsFor(i, c, { macroNews, oil, rate }, live, total);
     i.call = i.signal?.since ? decide(i, i.signal, live, c, i.call) : null;
@@ -229,9 +234,8 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       i.factors = [];
       continue;
     }
-    const stored = await db.get<{ weeks: { c: number }[] }>(`hist:${i.symbol}`);
     i.factors = factorsFor({
-      closes: stored?.weeks.slice(-104).map((w) => w.c) ?? [],
+      closes: closes.get(i.symbol) ?? [],
       schedule: i.schedule,
       events: live,
       rateChange: rate?.change ?? null,

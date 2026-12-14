@@ -82,8 +82,6 @@ export interface Holding {
 }
 export const holdingOf = (p: Position): Holding => ({ symbol: p.symbol, name: p.name, market: p.market, qty: p.qty, price: p.price, avgPrice: p.avgPrice, valueKrw: p.valueKrw, costKrw: p.costKrw });
 
-const won = (v: number) => `${Math.round(v).toLocaleString("ko-KR")}원`;
-
 export function holdingAnswer(found: Named[], positions: Position[]): { text: string; holdings: Holding[] } {
   const held = positions.filter((p) => p.qty > 0);
   if (found.length) {
@@ -92,9 +90,8 @@ export function holdingAnswer(found: Named[], positions: Position[]): { text: st
     return { text: [mine.length ? "지금 갖고 있는 내용입니다." : "", none.length ? `${none.map((n) => n.name).join(", ")}은(는) 갖고 있지 않습니다.` : ""].filter(Boolean).join(" "), holdings: mine.map(holdingOf) };
   }
   if (!held.length) return { text: "지금 읽어 둔 보유 종목이 없습니다.", holdings: [] };
-  const value = held.reduce((s, p) => s + p.valueKrw, 0);
-  const cost = held.reduce((s, p) => s + p.costKrw, 0);
-  return { text: `보유 ${held.length}종목, 평가금액 ${won(value)}${cost ? `, 손익 ${value >= cost ? "+" : ""}${won(value - cost)}` : ""}입니다.`, holdings: [...held].sort((a, b) => b.valueKrw - a.valueKrw).map(holdingOf) };
+  // 금액은 글에 넣지 않고 잔고 카드로만 보여준다 (글은 대화 기록이 되어 AI 에게 갈 수 있다)
+  return { text: `보유 ${held.length}종목입니다. 평가금액과 손익은 아래와 같습니다.`, holdings: [...held].sort((a, b) => b.valueKrw - a.valueKrw).map(holdingOf) };
 }
 
 const signed = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;

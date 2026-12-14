@@ -111,8 +111,16 @@ function Fab({ onOpen }: { onOpen: () => void }) {
 }
 
 function Holdings({ list }: { list: Holding[] }) {
+  const value = list.reduce((s, h) => s + h.valueKrw, 0);
+  const cost = list.reduce((s, h) => s + h.costKrw, 0);
   return (
     <ul className="num mt-2 divide-y divide-line rounded-2xl bg-white px-3 text-sm">
+      {list.length > 1 && (
+        <li className="flex justify-between gap-3 py-2 font-bold">
+          <span>합계</span>
+          <span className="text-right">{won(value)}{cost > 0 && <span className={`block text-xs ${tone(value - cost)}`}>{value >= cost ? "+" : ""}{won(value - cost)} ({signed((value / cost - 1) * 100, 1)})</span>}</span>
+        </li>
+      )}
       {list.map((h) => {
         const gain = h.valueKrw - h.costKrw;
         return (
@@ -215,7 +223,8 @@ export default function Chat({ example }: { example?: string }) {
     setText("");
     setBusy(true);
     try {
-      const r = await send("/api/chat", { messages: next.filter((m) => m.source !== "error").slice(-7).map((m) => ({ role: m.role, text: m.text })) });
+      // 앱이 KB 잔고로 답한 말은 빼고 보낸다 (서버가 대화 기록을 AI 에게 넘긴다)
+      const r = await send("/api/chat", { messages: next.filter((m) => m.source !== "error" && m.source !== "app").slice(-7).map((m) => ({ role: m.role, text: m.text })) });
       if (typeof r.left === "number") setLeft(r.left);
       setLog((l) => [...l, { role: "ai", text: r.text, source: r.source, holdings: r.holdings, news: r.news }]);
     } catch (e) {
