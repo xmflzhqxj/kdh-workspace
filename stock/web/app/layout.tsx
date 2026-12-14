@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   description: "보유 종목을 지침에 따라 분석하고 매수·매도 타이밍을 알려주는 개인용 앱",
   appleWebApp: { capable: true, title: "주식", statusBarStyle: "default", startupImage: STARTUP },
   other: { "apple-mobile-web-app-capable": "yes" }, // 아이폰이 시작 화면 그림을 쓰려면 필요하다
-  icons: { icon: "/icon-192.png", apple: "/apple-icon.png" },
+  icons: { icon: "/icon-2-192.png", apple: "/apple-icon-2.png" },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#ffffff" };

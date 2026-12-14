@@ -1,6 +1,6 @@
 // 앱을 켜면 서버를 기다리지 않고 저장해 둔 대기 화면(launch.html)부터 보여준다. 잔고가 보이는 화면은 저장하지 않는다.
-const SHELL = "shell-3";
-const FILES = ["/launch.html", "/icon-192.png"];
+const SHELL = "shell-4";
+const FILES = ["/launch.html", "/icon-2-192.png"];
 
 self.addEventListener("install", (event) => event.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (event) =>
@@ -18,7 +18,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== location.origin) return;
   // 주소가 "/" 그대로일 때만. 대기 화면이 부르는 "/?live" 는 서버로 간다
   const launch = request.mode === "navigate" && url.pathname === "/" && !url.search;
-  if (!launch && url.pathname !== "/icon-192.png") return;
+  if (!launch && url.pathname !== "/icon-2-192.png") return;
   const path = launch ? "/launch.html" : url.pathname;
   const fresh = caches.open(SHELL).then(async (cache) => {
     const res = await fetch(path, { cache: "no-cache" });
@@ -39,7 +39,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || "주식 알리미", {
       body: data.body || "",
-      icon: "/icon-192.png",
+      icon: "/icon-2-192.png",
       data: { url: data.url || "/" },
     }),
   );

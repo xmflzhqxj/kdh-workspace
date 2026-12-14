@@ -10,8 +10,8 @@ export default function manifest(): MetadataRoute.Manifest {
     background_color: "#ffffff", // 대기 화면(Splash)과 같은 색
     theme_color: "#ffffff",
     icons: [
-      { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
-      { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { src: "/icon-2-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icon-2-512.png", sizes: "512x512", type: "image/png" },
     ],
   };
 }

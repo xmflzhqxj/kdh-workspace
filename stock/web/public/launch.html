@@ -27,7 +27,7 @@
   .track { margin-top: .5rem; height: .5rem; overflow: hidden; border-radius: 999px; background: #e3e3e8; }
   .bar { height: 100%; width: 100%; border-radius: 999px; background: #1d1d1f; transform-origin: left; transform: scaleX(0); transition: transform .2s ease-out; }
   .brand { margin-top: 2rem; display: flex; align-items: center; gap: .5rem; font-weight: 700; line-height: 1.5rem; }
-  .brand img { border-radius: .5rem; }
+  .brand img { border-radius: .5rem; box-shadow: 0 0 0 1px #e3e3e8; }
 </style>
 </head>
 <body>
@@ -46,7 +46,7 @@
     <div class="row"><p role="status" id="status">앱을 여는 중</p><b id="percent">0%</b></div>
     <div class="track" role="progressbar" aria-label="앱 여는 중 (예상 진행)" aria-valuemin="0" aria-valuemax="100" id="track"><div class="bar" id="bar"></div></div>
   </div>
-  <p class="brand"><img src="/icon-192.png" alt="" width="28" height="28">주식 알리미</p>
+  <p class="brand"><img src="/icon-2-192.png" alt="" width="28" height="28">주식 알리미</p>
 </main>
 <script>
   (function () {

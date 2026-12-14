@@ -150,7 +150,7 @@ export default function Splash() {
       </div>
 
       <p className="mt-8 flex items-center gap-2 text-base font-bold">
-        <img src="/icon-192.png" alt="" width={28} height={28} className="rounded-lg" />
+        <img src="/icon-2-192.png" alt="" width={28} height={28} className="rounded-lg ring-1 ring-black/10" />
         주식 알리미
       </p>
       <script dangerouslySetInnerHTML={{ __html: RESUME }} />
