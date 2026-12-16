@@ -153,13 +153,13 @@ HIG: 인증 방법의 이름을 버튼에 적는다("Face ID로 로그인"). 기
 
 사용자가 요청한 것은 "어떤 경우에 어떤 것을 쓰는지 정리"이고, 아래 선택과 값은 HIG 를 기준으로 작업하며 고른 것이다.
 
-전환은 **어디에서 어디로 갔는지 알려줄 때만** 쓴다. HIG: "Add motion purposefully"(`motion.md › Best practices`), 자주 하는 동작에는 움직임을 더하지 않는다(같은 절 "avoid adding motion to UI interactions that occur frequently"). 움직임이 끝나기를 기다리게 하지 않는다.
+전환은 **어디에서 어디로 갔는지 알려줄 때만** 쓴다. HIG: "Add motion purposefully"(`motion.md › Best practices`), 자주 하는 동작에는 움직임을 더하지 않고("avoid adding motion to UI interactions that occur frequently"), 움직임이 끝나기를 기다리게 하지 않는다("Let people cancel motion", 둘 다 `motion.md › Providing feedback`).
 
 | 효과 (검색어) | 이런 때 쓴다 | 우리 앱 | 만드는 법 |
 |---|---|---|---|
 | 푸시 (push transition) | 한 단계 깊이 들어갈 때. 뒤로 가면 반대 방향 | 설정(`/settings`), 지난 예측(`/forecast`). 아직 전환 없음 | View Transitions, 0.3초 안팎 |
 | 슬라이드 (slide transition) | 같은 층의 화면을 옆으로 넘길 때 | 주식 탭 | 6장의 Embla 그대로 |
-| 바텀 시트 (bottom sheet animation) | 잠깐 띄웠다 닫을 때. 뒤 화면은 그대로 | 주식 상담, 가계부 시트 | 주식은 12장 값, 가계부는 `animate-sheet-up` |
+| 바텀 시트 (bottom sheet animation) | 잠깐 띄웠다 닫을 때. 뒤 화면은 그대로 | 주식 상담, 가계부 시트 | 주식 0.42초(12장), 가계부 `animate-sheet-up` 0.36초(아직 다름). 가계부 결제 확인 시트는 `animate-fade-in-up` |
 | 페이드 · 디졸브 (fade / cross dissolve transition) | 같은 자리의 내용이 바뀔 때, 작은 안내가 나타날 때 | 가계부 `animate-fade-in-up`(새 버전 글자 등) | CSS `opacity`, 0.2초 안팎 |
 | 공유 요소 (shared element transition) | 누른 사진·카드가 그대로 커져 다음 화면이 될 때 | 지금은 맞는 화면이 없다. 사진 보기나 카드에서 상세 화면으로 넘어가는 곳이 생기면 쓴다 | `<ViewTransition name="...">` 를 양쪽에 같은 이름으로 |
 | 줌 (zoom transition) | 사진·지도를 크게 볼 때 | 지금은 없음 | 생기면 공유 요소로 |
@@ -174,8 +174,8 @@ HIG: 인증 방법의 이름을 버튼에 적는다("Face ID로 로그인"). 기
 **만드는 규칙**
 
 - **따로 설치할 것 없음.** React 19.3 의 `<ViewTransition>` 과 브라우저의 View Transitions API 를 쓴다. Next.js 가이드는 App Router 에서 설정 없이 동작한다고 적는다([View transitions](https://nextjs.org/docs/app/guides/view-transitions), 2026-11-16 판). `next.config` 참고 문서는 아직 `experimental.viewTransition` 을 실험 기능으로 적고 있으므로, 처음 넣을 때 빌드해서 확인한다.
-- iOS Safari 18.0 부터 된다([Can I use](https://caniuse.com/view-transitions)). 그보다 낮으면 효과 없이 바로 넘어가면 된다.
+- iOS Safari 18.0 부터 기본 전환이 된다([Can I use](https://caniuse.com/view-transitions)). 앞으로·뒤로를 나누는 데 쓰는 전환 종류와 `view-transition-class` 는 18.2 부터다([Can I use](https://caniuse.com/mdn-css_properties_view-transition-class)). 낮은 버전에서 방향이나 효과가 빠져도 화면 이동은 되어야 한다.
 - 앞으로·뒤로는 `<Link transitionTypes={['nav-forward']}>` / `['nav-back']` 로 나눈다. 브라우저의 뒤로 가기(가장자리 밀기 포함)에는 이 효과가 걸리지 않는다.
 - 전환이 걸려도 2장의 도는 아이콘, 3·9장의 "값을 먼저 그린다"는 그대로다. 효과 때문에 내용을 늦게 보이지 않는다.
-- `prefers-reduced-motion` 이면 바로 바꾼다. `::view-transition-*` 의 애니메이션도 따로 꺼야 한다. HIG 는 이동하는 전환을 페이드로 바꾸는 것도 권한다(`accessibility.md`).
+- `prefers-reduced-motion` 이면 바로 바꾼다(6·12장과 같다). `::view-transition-*` 의 애니메이션도 따로 꺼야 한다. HIG 가 드는 다른 방법은 이동하는 전환을 페이드로 바꾸는 것이다(`accessibility.md › Cognitive`).
 - 한쪽 앱에 푸시를 넣으면 다른 앱에도 넣는다(14장).
