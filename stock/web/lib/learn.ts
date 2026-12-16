@@ -4,13 +4,17 @@
  * - 분석마다: 실적발표·금리 변경 뒤의 움직임을 몇 종목씩 읽는다 (30일마다 새로).
  * KB 값(수량·금액·시세)은 쓰지 않는다. 가격은 모두 Yahoo 다.
  */
+import { advance, causeWeeks, estimator, phaseOf, runsOf, signalStates, tune, addWeeks, type Open, type Outcome, type Profile, type Run, type Tuning } from "./agent";
 import { db } from "./db";
-import { completeWeeks, RULE } from "./engine";
+import { completeWeeks, countryOf, RULE } from "./engine";
 import { backtest, forecasts, grade, paper, series, type Forecast, type Live, type Paper, type Point, type Prediction, type Score } from "./forecast";
-import { fedDates, react, type Reaction } from "./reaction";
+import { kstDay, daysUntil } from "./insight";
+import { fetchSeries } from "./market";
+import { fedDates, indexOf, react, type Reaction } from "./reaction";
+import { addRates, measure, surprise, trackEarnings, trackRates, type RateEntry, type Tracked, type Watch as RateWatch } from "./track";
 import type { Config } from "./strategy";
-import type { Item, MarketEvent, WeekBar } from "./types";
-import { isCompany } from "./universe";
+import type { Item, MarketEvent, News, Phase, WeekBar } from "./types";
+import { isCompany, kindOf } from "./universe";
 import type { Entry } from "./calendar";
 
 export interface Learned {
@@ -22,7 +26,23 @@ export interface Learned {
   paper: Paper;
   live: Live;
   now: Record<string, Forecast>;
+  tuning?: Tuning;
+  seen?: string[]; // 계산을 시도한 종목 (자료가 짧아 예측이 없는 것 포함)
 }
+
+/** 종목마다 하나. 목록에서 빠지면 active 만 끄고 남겨 둔다 (다시 들어오면 이어 쓴다) */
+export interface Agent {
+  name: string;
+  active: boolean;
+  profile: Profile | null;
+  open: Open | null;
+  log: Outcome[];
+  events: Tracked[];
+}
+export type Agents = Record<string, Agent>;
+
+/** 개별 회사 주식만 (ETF 제외) */
+const single = (i: Item) => i.kind === "stock" || isCompany(i.name);
 
 const BATCH = 4;
 const STALE = 30 * 86400e3;
@@ -40,6 +60,122 @@ async function load(items: Item[], c: Config) {
   return out;
 }
 
+/** 지난 예측을 채점할 때는 목록에서 빠진 종목도 읽는다 (남은 것만 세면 결과가 좋아 보인다) */
+const marketOf = (symbol: string) => (/^\d{4}$/.test(symbol) ? "JP" : /^\d[0-9A-Z]{5}$/.test(symbol) ? "KR" : "US");
+
+/** 종목별 기록을 갱신한다: 기간 추측을 다시 만들고, 바뀐 단계는 맞았는지 적는다 */
+async function profiles(items: Item[], loaded: Map<string, { ticker: string; points: Point[] }>) {
+  const react = (await db.get<Record<string, Reaction>>("react")) ?? {};
+  const fed = ((await db.get<{ date: string }[]>("fed_dates")) ?? []).map((f) => f.date);
+  const symbols = items.filter((i) => single(i) && loaded.get(i.symbol)?.points.length).map((i) => i.symbol);
+  const phase: Run[] = [];
+  const signal: Run[] = [];
+  symbols.forEach((s, k) => {
+    const points = loaded.get(s)!.points;
+    phase.push(...runsOf(points, points.map(phaseOf), k, causeWeeks([...(react[s]?.dates ?? []), ...fed])));
+    signal.push(...runsOf(points, signalStates(points), k));
+  });
+  const tuning = tune(phase);
+  const guessPhase = estimator(phase, tuning);
+  const guessSignal = estimator(signal, { weight: tuning.weight, censor: false });
+
+  const agents = (await db.get<Agents>("agents")) ?? {};
+  for (const a of Object.values(agents)) a.active = false;
+  symbols.forEach((s, k) => {
+    const points = loaded.get(s)!.points;
+    const now = points[points.length - 1];
+    const g = guessPhase(k, now.phase, now.age);
+    const mine = phase.filter((r) => r.stock === k && r.state === now.phase && r.next);
+    const states = signalStates(points);
+    const last = states[states.length - 1];
+    let since = points.length - 1;
+    while (since > 0 && states[since - 1] === last) since--;
+    const other = last ? guessSignal(k, last, points.length - since) : null;
+    const at = (weeks: number) => addWeeks(now.w, weeks);
+    const profile: Profile | null = g && {
+      phase: now.phase,
+      since: points[points.length - now.age]?.w ?? now.w,
+      age: now.age,
+      next: g.next.slice(0, 3),
+      from: at(g.from),
+      mid: at(g.mid),
+      to: at(g.to),
+      runs: mine.length,
+      excused: mine.filter((r) => r.cause).length,
+      signal: other && { last, from: at(other.from), mid: at(other.mid), to: at(other.to) },
+    };
+    const agent = (agents[s] ??= { name: "", active: true, profile: null, open: null, log: [], events: [] });
+    agent.name = items.find((i) => i.symbol === s)!.name;
+    agent.active = true;
+    agent.profile = profile;
+    if (profile) {
+      const step = advance(agent.open, profile, points);
+      agent.open = step.open;
+      if (step.done) agent.log.push(step.done);
+    }
+  });
+  await db.set("agents", agents);
+  return tuning;
+}
+
+/** 분석 때마다: 특별한 이유와 일정 뉴스를 적고, 일정의 움직임을 몇 건씩 잰다 */
+async function observe(items: Item[], macro: News[]) {
+  const agents = (await db.get<Agents>("agents")) ?? {};
+  const before = JSON.stringify(agents);
+  const today = kstDay();
+  const events = (await db.get<MarketEvent[]>("events")) ?? [];
+  const watch = (await db.get<RateWatch>("rate_watch")) ?? {};
+  const log = (await db.get<RateEntry[]>("rate_log")) ?? [];
+  const seen = JSON.stringify(watch);
+  const added = trackRates(watch, log, macro, events);
+  if (JSON.stringify(watch) !== seen) await db.set("rate_watch", watch);
+  if (added.length) await db.set("rate_log", [...log, ...added]);
+
+  for (const i of items) {
+    const a = agents[i.symbol];
+    if (!a?.active) continue;
+    const country = countryOf(i.name, i.market);
+    trackEarnings(a.events, i, today);
+    addRates(a.events, added, country);
+    if (!a.open) continue;
+    const reasons = [
+      i.call?.rule.startsWith("X-") && i.call.rule !== "X-SPIKE" ? i.call.rule : "",
+      i.schedule && Math.abs(daysUntil(i.schedule.date, today)) <= 7 ? `실적발표 ${i.schedule.date}` : "",
+      ...added.filter((e) => e.type !== "hold" && (e.country === country || e.country === "US")).map((e) => `금리 변경 ${e.since.slice(0, 10)}`),
+    ].filter(Boolean);
+    a.open.reasons = [...new Set([...a.open.reasons, ...reasons])];
+  }
+
+  // 일정의 움직임은 하루 한 번, 한 번의 분석에 다섯 종목까지
+  const due = Object.entries(agents)
+    .filter(([, a]) => a.events.some((e) => !e.done && e.date && e.checked !== today))
+    .slice(0, 5);
+  if (due.length) {
+    const calendar = (await db.get<Record<string, Entry>>("calendar")) ?? {};
+    const indexes = new Map<string, Promise<{ date: string; close: number }[]>>();
+    await Promise.all(
+      due.map(async ([symbol, a]) => {
+        const open = a.events.filter((e) => !e.done && e.date && e.checked !== today);
+        try {
+          const stored = await db.get<{ ticker: string }>(`hist:${symbol}`);
+          if (!stored) return;
+          const market = marketOf(symbol);
+          const name = indexOf(stored.ticker, market);
+          if (!indexes.has(name)) indexes.set(name, fetchSeries(name, "1y").then((s) => s.bars));
+          const [data, index] = await Promise.all([fetchSeries(stored.ticker, "1y"), indexes.get(name)!]);
+          for (const e of open) {
+            measure(e, data.bars, index, market, today);
+            if (e.date! < today) surprise(e, calendar[symbol]?.history);
+          }
+        } catch {
+          for (const e of open) e.checked = today; // 내일 다시
+        }
+      }),
+    );
+  }
+  if (JSON.stringify(agents) !== before) await db.set("agents", agents);
+}
+
 async function weekly(items: Item[], c: Config, week: string) {
   const loaded = await load(items, c);
   const symbols = [...loaded.keys()];
@@ -49,14 +185,19 @@ async function weekly(items: Item[], c: Config, week: string) {
   const weeks = (await db.get<string[]>("pred_weeks")) ?? [];
   // 판정 기준이 바뀌기 전의 예측은 지금 기준의 단계와 견줄 수 없어 채점에서 뺀다
   const rows = (await Promise.all(weeks.map((w) => db.get<Prediction[]>(`pred:${w}`)))).flatMap((r) => r ?? []).filter((r) => (r.rule ?? 4) === RULE);
+  const gone = [...new Set(rows.map((r) => r.symbol))].filter((s) => !loaded.has(s));
+  const rest = await load(gone.map((symbol) => ({ symbol, market: marketOf(symbol) }) as Item), c);
+  const tuning = await profiles(items, loaded);
   const learned: Learned = {
+    tuning,
+    seen: items.map((i) => i.symbol),
     week,
     at: new Date().toISOString(),
     weight: test.weight,
     from: test.from,
     scores: test.scores,
     paper: paper(all),
-    live: grade(rows, new Map(symbols.map((s, k) => [s, all[k]]))),
+    live: grade(rows, new Map([...loaded, ...rest].map(([s, v]) => [s, v.points]))),
     now: Object.fromEntries(symbols.flatMap((s, k) => (now[k] ? [[s, now[k]]] : []))),
   };
   await db.set("learn", learned);
@@ -90,7 +231,11 @@ async function record(items: Item[], learned: Learned) {
 
 async function reactions(items: Item[]) {
   const saved = (await db.get<Record<string, Reaction>>("react")) ?? {};
-  const due = items.filter((i) => (i.kind === "stock" || isCompany(i.name)) && (!saved[i.symbol] || Date.now() - Date.parse(saved[i.symbol].at) > STALE)).slice(0, BATCH);
+  // 처음 보는 종목부터. 발표일이 빠진 예전 기록도 다시 읽는다
+  const due = items
+    .filter((i) => single(i) && (!saved[i.symbol]?.dates || Date.now() - Date.parse(saved[i.symbol].at) > STALE))
+    .sort((a, b) => Number(!!saved[a.symbol]) - Number(!!saved[b.symbol]))
+    .slice(0, BATCH);
   if (!due.length) return;
   // FRED 가 안 닿을 때가 있다. 저장해 둔 날짜를 쓰고, 그것도 없으면 금리 쪽만 비워 두고 내일 다시 읽는다
   const fetched = await fedDates().catch(() => null);
@@ -121,20 +266,21 @@ async function reactions(items: Item[]) {
       } catch {
         // 못 읽으면 내일 다시 (한 종목이 계속 앞자리를 막지 않게)
         const old = saved[i.symbol];
-        saved[i.symbol] = { earnings: old?.earnings ?? {}, lastEarnings: old?.lastEarnings ?? null, fed: old?.fed ?? {}, at: new Date(Date.now() - STALE + 86400e3).toISOString() };
+        saved[i.symbol] = { earnings: old?.earnings ?? {}, lastEarnings: old?.lastEarnings ?? null, fed: old?.fed ?? {}, dates: old?.dates ?? [], at: new Date(Date.now() - STALE + 86400e3).toISOString() };
       }
     }),
   );
   await db.set("react", saved);
 }
 
-export async function learn(items: Item[], c: Config) {
+export async function learn(items: Item[], c: Config, macro: News[] = []) {
   const week = items.reduce((max, i) => (i.signal && i.signal.week > max ? i.signal.week : max), "");
   if (week) {
     let learned = await db.get<Learned>("learn");
-    // 새 주가 되었거나, 그 사이 새 종목이 생겼으면 다시 계산한다
-    if (learned?.week !== week || items.some((i) => i.signal && !learned!.now[i.symbol] && Date.now() - Date.parse(learned!.at) > 6 * 3600e3)) learned = await weekly(items, c, week);
+    // 새 주가 되었거나 처음 보는 종목(Top 10 교체, 새 관심)이 있으면 과거 전체로 바로 계산한다
+    if (learned?.week !== week || !learned.seen || items.some((i) => i.signal && !learned!.seen!.includes(i.symbol))) learned = await weekly(items, c, week);
     await record(items, learned);
   }
+  await observe(items, macro);
   await reactions(items);
 }

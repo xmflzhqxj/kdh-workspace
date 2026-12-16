@@ -73,12 +73,14 @@ export function firstDay(at: string, market: Market) {
 export function earningsGroups(rows: Earning[], past: string[], market: Market, bars: Bars, index: Bars) {
   const groups: Groups = {};
   const seen: number[] = [];
+  const dates: string[] = [];
   const count = (day: string, names: string[]) => {
     const t = Date.parse(iso(day));
     if (seen.some((s) => Math.abs(s - t) < 20 * 86400e3)) return;
     const m = moves(bars, index, day);
     if (!m) return;
     seen.push(t);
+    dates.push(day);
     for (const name of ["all", ...names]) addTo(groups, name, m);
   };
   const sorted = [...rows].sort((a, b) => a.at.localeCompare(b.at));
@@ -93,7 +95,7 @@ export function earningsGroups(rows: Earning[], past: string[], market: Market, 
   });
   // 시각을 모르는 발표일: 미국은 대개 장 마감 뒤라 다음 날부터 본다
   for (const date of past) count(market === "US" ? firstDay(`${date}T23:00:00Z`, market) : date.replace(/-/g, ""), []);
-  return { groups, last: sorted[sorted.length - 1]?.at.slice(0, 10) ?? null };
+  return { groups, dates, last: sorted[sorted.length - 1]?.at.slice(0, 10) ?? null };
 }
 
 /** 2008년 이후 연준이 기준금리를 바꾼 날 (발표 다음 날이 값에 찍힌다) */
@@ -104,17 +106,18 @@ export async function fedDates(): Promise<{ type: "cut" | "hike"; date: string }
   return rows.flatMap(([date, v], i) => (i && Number(v) !== Number(rows[i - 1][1]) ? [{ type: Number(v) < Number(rows[i - 1][1]) ? ("cut" as const) : ("hike" as const), date: date.replace(/-/g, "") }] : []));
 }
 
-const INDEX = (ticker: string, market: Market) => (market === "US" ? "^GSPC" : market === "JP" ? "^N225" : ticker.endsWith(".KQ") ? "^KQ11" : "^KS11");
+export const indexOf = (ticker: string, market: Market) => (market === "US" ? "^GSPC" : market === "JP" ? "^N225" : ticker.endsWith(".KQ") ? "^KQ11" : "^KS11");
 
 export interface Reaction {
   at: string; // 계산한 때
   earnings: Groups;
   lastEarnings: string | null; // Yahoo 목록의 가장 최근 발표일
   fed: Groups; // hike / cut
+  dates?: string[]; // 지난 실적발표 반응일 (단계가 바뀐 이유를 가릴 때)
 }
 
 export async function react(symbol: string, ticker: string, market: Market, past: string[], fed: { type: "cut" | "hike"; date: string }[], indexes: Map<string, Promise<Bars>>): Promise<Reaction> {
-  const name = INDEX(ticker, market);
+  const name = indexOf(ticker, market);
   if (!indexes.has(name)) indexes.set(name, fetchSeries(name, "max").then((s) => s.bars));
   const [data, index, rows] = await Promise.all([fetchSeries(ticker, "max"), indexes.get(name)!, fetchEarnings(ticker)]);
   const earnings = earningsGroups(rows, past, market, data.bars, index);
@@ -125,5 +128,5 @@ export async function react(symbol: string, ticker: string, market: Market, past
     const m = moves(data.bars, index, day);
     if (m) addTo(groups, f.type, m);
   }
-  return { at: new Date().toISOString(), earnings: earnings.groups, lastEarnings: earnings.last, fed: groups };
+  return { at: new Date().toISOString(), earnings: earnings.groups, lastEarnings: earnings.last, fed: groups, dates: earnings.dates };
 }

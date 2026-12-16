@@ -5,7 +5,7 @@ import { db } from "./db";
 import { exchangeOf, type Pending } from "./digest";
 import { digest } from "./notify";
 import { countryOf, decide, RULE, severeNews, shown } from "./engine";
-import { active, eventKey, readEvents } from "./events";
+import { active, readEvents } from "./events";
 import { readSignal } from "./history";
 import { readHolders } from "./holders";
 import { crossCheck } from "./judge";
@@ -210,13 +210,6 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   if (freshMacro) {
     events = await readEvents(events, c);
     await db.set("events", events);
-    // 한국·일본의 금리 결정은 60일 뒤 지워지므로, 뒤에 견줄 수 있게 따로 쌓는다 (미국은 FRED 에 남는다)
-    const log = (await db.get<{ key: string; type: string; country: string; since: string; title: string }[]>("rate_log")) ?? [];
-    const fresh = events
-      .filter((e) => e.type !== "major" && e.country !== "US")
-      .map((e) => ({ key: `${eventKey(e)}:${e.since.slice(0, 10)}`, type: e.type, country: e.country, since: e.since, title: e.title }))
-      .filter((e) => !log.some((l) => l.key === e.key));
-    if (fresh.length) await db.set("rate_log", [...log, ...fresh]);
   }
   const live = events.filter((e) => active(e));
 

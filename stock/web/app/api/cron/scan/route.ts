@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     let learned: string | undefined;
     if (Date.now() - started < 30e3) {
       const snapshot = await db.get<Snapshot>("snapshot");
-      await learn(snapshot?.items ?? [], loadStrategy().config).catch((e: Error) => (learned = e.message));
+      await learn(snapshot?.items ?? [], loadStrategy().config, snapshot?.macroNews).catch((e: Error) => (learned = e.message));
     }
     return NextResponse.json({ ok: true, ...result, learned });
   } catch (e) {

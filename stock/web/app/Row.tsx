@@ -9,12 +9,13 @@ import History from "./History";
 import WeekCompare from "./WeekCompare";
 import { daysUntil, md } from "@/lib/insight";
 import type { Factor } from "@/lib/types";
+import type { Agent } from "@/lib/learn";
 import { PHASES, type Forecast } from "@/lib/forecast";
 import { DAYS, type Groups } from "@/lib/reaction";
 
 /** 화면의 한 줄: 방금 읽은 잔고 + 마지막 분석 결과 */
 export type View = Position &
-  Partial<Pick<Item, "signal" | "call" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error" | "schedule" | "factors" | "forecast" | "reaction">> & { kind: Item["kind"]; rank?: number; group?: string };
+  Partial<Pick<Item, "signal" | "call" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error" | "schedule" | "factors" | "forecast" | "reaction" | "agent">> & { kind: Item["kind"]; rank?: number; group?: string };
 
 export const action = (v: View) => (v.signal ? shown(v.call?.action ?? v.signal.action, v.qty > 0) : null);
 /** 팔 것, 살 것, 나머지 순 */
@@ -127,8 +128,35 @@ function HolderTable({ h }: { h: Holders }) {
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
+/** 이 종목의 기록으로 본 다음 변화와, 지난 추측의 결과 */
+function AgentLines({ agent }: { agent: Agent }) {
+  const p = agent.profile!;
+  const last = agent.log[agent.log.length - 1];
+  const open = agent.open;
+  const next = agent.events.find((e) => e.kind === "earnings" && !e.done);
+  return (
+    <>
+      <p>
+        <b>{p.phase}</b> {p.age}주째(계산 단계). 다음은 {p.next.slice(0, 2).map((n) => `${n.state} ${pct(n.p)}`).join(" · ")}
+      </p>
+      <p>
+        바뀔 때: <b>{md(iso(p.mid))} 주 무렵</b> <span className="text-muted">({md(iso(p.from))}~{md(iso(p.to))})</span>
+      </p>
+      {p.signal && <p className="text-muted">다음 {p.signal.last === "매수" ? "매도" : "매수"} 신호는 {md(iso(p.signal.mid))} 주 무렵({md(iso(p.signal.from))}~{md(iso(p.signal.to))})</p>}
+      <p className="text-xs leading-5 text-muted">
+        이 종목의 {p.phase} 기록 {p.runs}번{p.excused ? ` (실적·금리와 겹쳐 끝난 ${p.excused}번은 따로 셈)` : ""}.
+        {!!open?.revisions.length && ` 예상 기간이 지나 ${open.revisions.length}번 다시 잡았습니다.`}
+        {!!open?.reasons.length && ` 그 사이 특별한 일: ${open.reasons.join(", ")}`}
+        {last && ` 지난 추측: ${last.phase} → ${last.became}, ${last.result}`}
+        {next?.before != null && ` · 실적 뉴스 뒤 지금까지 시장보다 ${signed(next.before, 1)}`}
+      </p>
+    </>
+  );
+}
+const iso = (w: string) => `${w.slice(0, 4)}-${w.slice(4, 6)}-${w.slice(6, 8)}`;
+
 /** 과거 기록으로 본 앞날 (STRATEGY.md 13장). 타이밍을 바꾸지 않는다 */
-function Ahead({ forecast, reaction }: { forecast?: Forecast; reaction?: Groups }) {
+function Ahead({ forecast, reaction, agent }: { forecast?: Forecast; reaction?: Groups; agent?: Agent }) {
   const earn = reaction?.all;
   if (!forecast && !earn) return null;
   return (
@@ -136,10 +164,14 @@ function Ahead({ forecast, reaction }: { forecast?: Forecast; reaction?: Groups 
       <h4 className="text-xs font-semibold text-muted">앞으로 (과거 기록으로 본 값)</h4>
       {forecast && (
         <>
-          <p>
-            계산 단계 <b>{forecast.phase}</b> {forecast.age}주째.
-            {forecast.left && ` 비슷한 때는 여기서 ${forecast.left.q1}~${forecast.left.q3}주 더 갔습니다(가운데 ${forecast.left.mid}주).`}
-          </p>
+          {agent?.profile ? (
+            <AgentLines agent={agent} />
+          ) : (
+            <p>
+              계산 단계 <b>{forecast.phase}</b> {forecast.age}주째.
+              {forecast.left && ` 비슷한 때는 여기서 ${forecast.left.q1}~${forecast.left.q3}주 더 갔습니다(가운데 ${forecast.left.mid}주).`}
+            </p>
+          )}
           <table className="num mt-1 w-full text-right text-xs">
             <thead className="text-muted">
               <tr><th className="text-left font-medium">언제</th><th className="font-medium">많았던 단계</th><th className="font-medium">그다음</th><th className="font-medium">올랐던 비율</th></tr>
@@ -303,7 +335,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
               </p>
             )}
             <Factors list={factors} act={act} growth={view.schedule?.growth} />
-            <Ahead forecast={view.forecast} reaction={view.reaction} />
+            <Ahead forecast={view.forecast} reaction={view.reaction} agent={view.agent} />
             {s.month && <MonthTable month={s.month} />}
             {s.holders && <HolderTable h={s.holders} />}
             {s.ai && s.math && (

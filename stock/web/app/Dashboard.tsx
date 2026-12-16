@@ -334,6 +334,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       schedule: i?.schedule,
       forecast: i?.forecast,
       reaction: i?.reaction,
+      agent: i?.agent,
       factors: i?.factors,
       error: i?.error,
     };

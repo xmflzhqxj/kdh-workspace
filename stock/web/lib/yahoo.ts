@@ -20,6 +20,7 @@ export interface Profile {
   revenue: number | null;
   cashflow: number | null;
   debt: number | null;
+  history?: { quarter: string; actual: number; estimate: number }[]; // 최근 분기의 실제·예상 주당이익
 }
 
 type Num = { raw?: number } | undefined;
@@ -30,7 +31,7 @@ export async function fetchProfile(ticker: string): Promise<Profile> {
     session = null;
     throw e;
   });
-  const url = `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=calendarEvents,earningsTrend,financialData&crumb=${encodeURIComponent(crumb)}`;
+  const url = `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=calendarEvents,earningsTrend,earningsHistory,financialData&crumb=${encodeURIComponent(crumb)}`;
   const res = await fetch(url, { headers: { ...UA, cookie }, cache: "no-store", signal: AbortSignal.timeout(8000) });
   if (res.status === 401) session = null;
   if (!res.ok) throw new Error(`기업 정보 조회 실패 (${ticker}, ${res.status})`);
@@ -50,6 +51,9 @@ export async function fetchProfile(ticker: string): Promise<Profile> {
     revenue: num(f?.revenueGrowth),
     cashflow: num(f?.operatingCashflow),
     debt: num(f?.debtToEquity),
+    history: (r.earningsHistory?.history ?? []).flatMap((h: { quarter?: { fmt?: string }; epsActual?: Num; epsEstimate?: Num }) =>
+      h.quarter?.fmt && h.epsActual?.raw != null && h.epsEstimate?.raw != null ? [{ quarter: h.quarter.fmt, actual: h.epsActual.raw, estimate: h.epsEstimate.raw }] : [],
+    ),
   };
 }
 

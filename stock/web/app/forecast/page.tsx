@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { db } from "@/lib/db";
 import { md } from "@/lib/insight";
-import type { Learned } from "@/lib/learn";
+import type { Agents, Learned } from "@/lib/learn";
 import { DAYS, merge, type Groups, type Reaction } from "@/lib/reaction";
 import { ChevronLeft } from "../icons";
 
@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const sign = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
 const tone = (v: number) => (v > 0 ? "text-up" : v < 0 ? "text-down" : "text-muted");
+const iso = (w: string) => `${w.slice(0, 4)}-${w.slice(4, 6)}-${w.slice(6, 8)}`;
 const day = (w: string) => `${w.slice(0, 4)}.${Number(w.slice(4, 6))}.${Number(w.slice(6, 8))}`;
 
 function Card({ title, desc, children }: { title: string; desc: string; children: ReactNode }) {
@@ -59,7 +60,11 @@ function Moves({ groups, names }: { groups: Groups; names: [string, string][] })
 }
 
 export default async function ForecastPage() {
-  const [learned, react, weeks] = await Promise.all([db.get<Learned>("learn"), db.get<Record<string, Reaction>>("react"), db.get<string[]>("pred_weeks")]);
+  const [learned, react, weeks, agents] = await Promise.all([db.get<Learned>("learn"), db.get<Record<string, Reaction>>("react"), db.get<string[]>("pred_weeks"), db.get<Agents>("agents")]);
+  const mine = Object.entries(agents ?? {}).filter(([, a]) => a.active && a.profile).sort(([, a], [, b]) => a.profile!.mid.localeCompare(b.profile!.mid));
+  const outcomes = Object.values(agents ?? {}).flatMap((a) => a.log.map((o) => ({ ...o, name: a.name }))).sort((a, b) => b.actual.localeCompare(a.actual));
+  const tracked = Object.values(agents ?? {}).flatMap((a) => a.events.map((e) => ({ ...e, name: a.name }))).filter((e) => e.date).sort((a, b) => b.date!.localeCompare(a.date!));
+  const move = (v?: number) => (v == null ? "-" : <span className={tone(v)}>{sign(v)}</span>);
   const all = Object.values(react ?? {});
   const earnings = merge(all.map((r) => r.earnings));
   const fed = merge(all.map((r) => r.fed));
@@ -100,6 +105,29 @@ export default async function ForecastPage() {
             {!!live?.split.n && <p className="num mt-1 text-sm">수학과 AI 가 갈린 {live.split.n}건: AI 가 맞음 {live.split.ai}, 수학이 맞음 {live.split.math}</p>}
           </Card>
 
+          <Card title="종목별: 다음 변화는 언제" desc={`종목마다 그 종목의 기록을 전체 기록과 섞어 추측합니다. 날짜는 그 주의 월요일이고, 괄호는 절반이 들어가는 범위입니다.${learned.tuning ? ` 과거 ${learned.tuning.n.toLocaleString("ko-KR")}구간 채점에서 기간 오차는 평균 ${learned.tuning.error.toFixed(1)}주(전체 기록만 쓰면 ${learned.tuning.pooled.toFixed(1)}주), 범위 안에 든 비율은 ${pct(learned.tuning.inside)}였습니다.` : ""}`}>
+            <Table
+              head={["종목", "지금", "다음", "바뀔 때"]}
+              rows={mine.map(([, a]) => {
+                const p = a.profile!;
+                return [
+                  a.name,
+                  `${p.phase} ${p.age}주`,
+                  p.next[0] ? `${p.next[0].state} ${pct(p.next[0].p)}` : "-",
+                  <span key="w">{md(iso(p.mid))}<span className="block text-muted">{md(iso(p.from))}~{md(iso(p.to))}</span></span>,
+                ];
+              })}
+            />
+          </Card>
+
+          <Card title="추측한 날이 왔을 때" desc="단계가 바뀔 때마다 처음 추측한 기간과 견줍니다. 지금부터 쌓입니다.">
+            {outcomes.length ? (
+              <Table head={["종목", "추측", "실제", "결과"]} rows={outcomes.slice(0, 30).map((o) => [o.name, `${o.phase}→${o.next} ${md(iso(o.mid))}`, `${o.became} ${md(iso(o.actual))}`, <span key="r">{o.result}{!!o.reasons.length && <span className="block text-muted">{o.reasons[0]}</span>}</span>])} />
+            ) : (
+              <p className="mt-3 text-sm text-muted">아직 바뀐 단계가 없습니다. 주가 끝날 때마다 확인합니다.</p>
+            )}
+          </Card>
+
           <Card title="신호대로 했다면" desc={`과거에 매수타이밍에 사서 매도타이밍에 팔았다면과, 그냥 들고 있었다면의 비교입니다(${learned.paper.stocks}종목의 가운데 값, 수학 단계, 세금·수수료 제외).`}>
             <Table
               head={["", "연평균", "가장 크게 내려간 폭"]}
@@ -119,6 +147,23 @@ export default async function ForecastPage() {
 
       <Card title="미국 금리 변경 뒤 며칠" desc="2008년 이후 연준이 기준금리를 바꾼 날입니다. 횟수가 적고 같은 날을 여러 종목이 함께 겪어, 확실한 규칙으로 보기는 어렵습니다.">
         <Moves groups={fed} names={[["cut", "금리 인하"], ["hike", "금리 인상"]]} />
+      </Card>
+
+      <Card title="일정이 뜬 뒤의 기록" desc="지금부터 쌓습니다. 실적발표·금리 결정이 뉴스에 처음 뜬 날부터 전날까지(전), 그날(당일), 5·20거래일 뒤를 시장보다 얼마나 움직였는지로 적습니다.">
+        {tracked.length ? (
+          <Table
+            head={["종목·일정", "전", "당일", "5일", "20일"]}
+            rows={tracked.slice(0, 60).map((e) => [
+              <span key="n">{e.name}<span className="block font-normal text-muted">{md(e.date!)} {e.kind === "earnings" ? `실적 ${e.label}` : e.label}{e.result && ` · ${e.result}`}</span></span>,
+              move(e.before),
+              move(e.day),
+              move(e.d5),
+              move(e.d20),
+            ])}
+          />
+        ) : (
+          <p className="mt-3 text-sm text-muted">아직 기록이 없습니다. 분석할 때마다 채워집니다.</p>
+        )}
       </Card>
 
       <p className="mt-4 text-xs leading-5 text-muted">

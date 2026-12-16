@@ -118,6 +118,13 @@ export function brief(i: Item, owned: boolean) {
           주의: "과거 비율일 뿐이며 타이밍을 바꾸지 않는다",
         }
       : undefined,
+    종목기록추측: i.agent?.profile
+      ? {
+          다음단계: i.agent.profile.next.slice(0, 2).map((n) => `${n.state} ${Math.round(n.p * 100)}%`),
+          바뀔주: `${i.agent.profile.mid} 무렵 (${i.agent.profile.from}~${i.agent.profile.to})`,
+          지난추측: i.agent.log.slice(-3).map((o) => `${o.phase}→${o.became} ${o.result}`),
+        }
+      : undefined,
     상승하락장: i.trend ? `${i.trend.dir === "down" ? "하락장" : "상승장"} ${i.trend.verdict}` : undefined,
   };
 }
