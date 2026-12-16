@@ -25,6 +25,14 @@ export default function Tabs({ tabs, tab, onTab }: { tabs: Tab[]; tab: number; o
   const slides = useRef<(HTMLElement | null)[]>([]);
   const [height, setHeight] = useState<number>();
   const [near, setNear] = useState(tab); // 선택 표시가 지금 걸쳐 있는 탭 (밀 때 글자색이 따라가게)
+  const bar = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false); // 탭 줄이 위에 붙었을 때만 아래 경계선을 긋는다
+  useEffect(() => {
+    const onScroll = () => setStuck(window.scrollY > 0 && !!bar.current && bar.current.getBoundingClientRect().top <= 0);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const move = useCallback(() => {
@@ -63,7 +71,7 @@ export default function Tabs({ tabs, tab, onTab }: { tabs: Tab[]; tab: number; o
 
   return (
     <>
-      <div className="sticky top-0 z-10 -mx-4 mt-4 bg-canvas px-4 py-2">
+      <div ref={bar} className={`sticky top-0 z-10 -mx-4 mt-4 bg-canvas px-4 py-2 transition-shadow duration-200 ${stuck ? "shadow-[0_1px_0_var(--color-line)]" : ""}`}>
         <div role="tablist" aria-label="종목 구분" className="relative grid rounded-2xl bg-card p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
           <span ref={pill} aria-hidden="true" className="absolute inset-y-1 left-1 rounded-xl bg-white shadow-[0_1px_2px_rgb(0_0_0/10%),0_3px_10px_-2px_rgb(0_0_0/14%)]" style={{ width: `calc((100% - 0.5rem) / ${tabs.length})` }} />
           {tabs.map((t, i) => (

@@ -261,8 +261,7 @@ function Chance({ forecast, phase }: { forecast?: Forecast; phase: string }) {
   const next = probs.map((p, i) => [p, PHASES[i]] as const).filter(([, n]) => n !== here).sort((a, b) => b[0] - a[0])[0];
   return (
     <p className="num mt-1.5 text-sm leading-6">
-      {here !== phase && <span className="block text-muted">확률은 수학 계산 단계({here}) 기준입니다.</span>}
-      4주 뒤에도 {here}일 확률 <b className="text-lg">{pct(probs[PHASES.indexOf(here)])}</b>
+      {here === phase ? `4주 뒤에도 ${here}일 확률 ` : `계산 단계 ${here} 기준 · 4주 뒤 ${here} 확률 `}<b className="text-lg">{pct(probs[PHASES.indexOf(here)])}</b>
       {next && next[0] >= 0.005 && <span className="text-muted"> · 다음 후보 {next[1]} {pct(next[0])}</span>}
     </p>
   );

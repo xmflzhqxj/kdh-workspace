@@ -267,6 +267,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
 
   // 아래로 끌어서 새로고침 (위의 새로고침 버튼과 같다)
   const [pull, setPull] = useState(0);
+  const [released, setReleased] = useState(false); // 당겼다 놓은 직후: 아이콘이 잠깐 머물며 돈 뒤 아래의 진행 막대에 넘긴다
   useEffect(() => {
     let start: { x: number; y: number } | null = null;
     let dist = 0;
@@ -283,7 +284,11 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       setPull(dist);
     };
     const onEnd = () => {
-      if (start && dist >= 56) refresh();
+      if (start && dist >= 56) {
+        setReleased(true);
+        setTimeout(() => setReleased(false), 700);
+        refresh();
+      }
       start = null;
       setPull(0);
     };
@@ -394,10 +399,11 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-[max(0.5rem,env(safe-area-inset-top))] z-30 flex justify-center"
-        style={{ transform: `translateY(${Math.max(pull - 24, -40)}px)`, opacity: Math.min(pull / 56, 1), transition: pull === 0 ? "transform 0.25s cubic-bezier(0.32,0.72,0,1), opacity 0.2s" : "none" }}
+        style={{ transform: `translateY(${released ? 24 : Math.max(pull - 24, -40)}px)`, opacity: released ? 1 : Math.min(pull / 56, 1), transition: pull === 0 ? "transform 0.25s cubic-bezier(0.32,0.72,0,1), opacity 0.2s" : "none" }}
       >
-        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-card shadow-card">
-          <span style={{ transform: `rotate(${pull * 4}deg)` }}><RotateCw /></span>
+        {/* 56px 를 넘으면 색과 크기가 바뀐다: 지금 놓으면 새로고침 */}
+        <span className={`flex h-9 w-9 items-center justify-center rounded-full shadow-float transition-[transform,background-color,color] duration-150 ${pull >= 56 || released ? "scale-110 bg-ink text-white" : "bg-card text-ink"}`}>
+          <span className={released ? "animate-spin" : ""} style={released ? undefined : { transform: `rotate(${pull * 4}deg)` }}><RotateCw /></span>
         </span>
       </div>
 
@@ -445,9 +451,9 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
 
       {todo.length > 0 && (
         <section className="mt-3" aria-label="지금 볼 것">
-          <ul className="-mx-4 no-bar flex gap-2 overflow-x-auto px-4 pb-1">
+          <ul className="-mx-4 no-bar flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-1">
             {todo.map((v) => (
-              <li key={v.symbol} className="shrink-0">
+              <li key={v.symbol} className="shrink-0 snap-start">
                 <button type="button" className="btn flex items-center gap-2 !bg-card !px-3 shadow-card" onClick={() => jump(v)}>
                   <Timing action={action(v)!} />
                   <span className="max-w-32 truncate">{v.name}</span>
@@ -493,11 +499,11 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
             buy: count(lists[3], "매수"),
             content: (
               <>
-                <div data-noswipe className="-mx-4 mb-2 no-bar flex gap-2 overflow-x-auto px-4">
+                <div data-noswipe className="-mx-4 mb-2 no-bar flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4">
                   {groups.map((g) => {
                     const buys = count(watched.filter((v) => (v.group ?? "기타") === g), "매수");
                     return (
-                      <button key={g} type="button" aria-pressed={current === g} onClick={() => setGroup(g)} className={`btn shrink-0 ${current === g ? "!bg-ink text-white" : "!bg-card"}`}>
+                      <button key={g} type="button" aria-pressed={current === g} onClick={() => setGroup(g)} className={`btn shrink-0 snap-start ${current === g ? "!bg-ink text-white" : "!bg-card"}`}>
                         {g}
                         {buys > 0 && <span className={`num ml-1.5 text-xs ${current === g ? "" : "text-up"}`}>매수 {buys}</span>}
                       </button>

@@ -297,7 +297,7 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
   }
 
   if (s.ai && s.math && s.phase !== s.math) {
-    return make(s.action, `AI-${s.phase}`, `${measured(s)}${s.ai.reason} (수학 계산 ${s.math}, AI 판단 ${s.phase}: AI 판단을 따릅니다)`, `AI 가 거래량 흐름을 보고 ${s.math} 대신 ${s.phase} 로 판단했습니다. ${measured(s)}`.trim());
+    return make(s.action, `AI-${s.phase}`, `${measured(s)}${s.ai.reason} (수학 계산 ${s.math}, AI 판단 ${s.phase}: AI 판단을 따릅니다)`, `수학 계산은 ${s.math}, AI 판단은 ${s.phase}라 AI를 따랐습니다. ${measured(s)}`.trim());
   }
   return make(s.action, `C-${s.phase}`, phaseWhy(s, c), phaseShort(s, c));
 }

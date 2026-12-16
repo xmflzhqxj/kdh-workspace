@@ -82,6 +82,10 @@ export default async function ForecastPage() {
   const earnings = merge(all.map((r) => r.earnings));
   const fed = merge(all.map((r) => r.fed));
   const live = learned?.live;
+  // 접힌 제목에 쓰는 값: 4주 채점 [건수, 맞은 수], 가장 가까운 예상 변화
+  const graded = Object.values(learned?.score ?? {}).reduce((t, row) => [t[0] + row[0][0], t[1] + row[0][1]], [0, 0]);
+  const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const soon = mine.map(([, a]) => a).find((a) => a.profile!.mid >= today);
   const first = weeks?.[0];
   // 첫 채점: 기록한 주에서 4주 뒤의 주가 끝난 다음
   const firstGrade = first ? new Date(Date.UTC(Number(first.slice(0, 4)), Number(first.slice(4, 6)) - 1, Number(first.slice(6, 8)) + 35)).toISOString().slice(0, 10) : null;
@@ -119,7 +123,7 @@ export default async function ForecastPage() {
             {!!live?.split.n && <p className="num mt-1 text-sm">수학과 AI 가 갈린 {live.split.n}건: AI 가 맞음 {live.split.ai}, 수학이 맞음 {live.split.math}</p>}
           </Card>
 
-          <Card title="앱이 낸 매수·매도 신호" result={Object.keys(learned.score ?? {}).length ? "채점 중" : undefined} desc="지금부터 앱이 낸 매수·매도타이밍을 모두 적고 4·13·26주 뒤에 채점합니다. 매수는 전체 종목 평균보다 더 올랐으면, 매도는 덜 올랐으면 맞은 것입니다. 작은 숫자는 평균과의 차이입니다. 규칙은 스스로 바뀌지 않고, 한 종류가 30건 넘게 채점되면 그때 함께 검토합니다.">
+          <Card title="앱이 낸 매수·매도 신호" result={graded[0] ? `4주 뒤 ${graded[0]}건 중 ${graded[1]}건 맞음` : "첫 채점은 신호를 낸 4주 뒤"} desc="지금부터 앱이 낸 매수·매도타이밍을 모두 적고 4·13·26주 뒤에 채점합니다. 매수는 전체 종목 평균보다 더 올랐으면, 매도는 덜 올랐으면 맞은 것입니다. 작은 숫자는 평균과의 차이입니다. 규칙은 스스로 바뀌지 않고, 한 종류가 30건 넘게 채점되면 그때 함께 검토합니다.">
             {Object.keys(learned.score ?? {}).length ? (
               <Table
                 head={["신호", ...SCORE_WEEKS.map((h) => `${h}주 뒤`)]}
@@ -144,7 +148,7 @@ export default async function ForecastPage() {
             )}
           </Card>
 
-          <Card title="내 종목의 다음 변화" result={`${mine.length}종목의 예상 시점`} desc={`종목마다 그 종목의 기록을 전체 기록과 섞어 추측합니다. 날짜는 그 주의 월요일이고, 괄호는 절반이 들어가는 범위입니다.${learned.tuning ? ` 과거 ${learned.tuning.n.toLocaleString("ko-KR")}구간 채점에서 기간 오차는 평균 ${learned.tuning.error.toFixed(1)}주(전체 기록만 쓰면 ${learned.tuning.pooled.toFixed(1)}주), 범위 안에 든 비율은 ${pct(learned.tuning.inside)}였습니다.` : ""}`}>
+          <Card title="내 종목의 다음 변화" result={soon && `가장 가까운 것: ${soon.name} ${md(iso(soon.profile!.mid))} 무렵`} desc={`종목마다 그 종목의 기록을 전체 기록과 섞어 추측합니다. 날짜는 그 주의 월요일이고, 괄호는 절반이 들어가는 범위입니다.${learned.tuning ? ` 과거 ${learned.tuning.n.toLocaleString("ko-KR")}구간 채점에서 기간 오차는 평균 ${learned.tuning.error.toFixed(1)}주(전체 기록만 쓰면 ${learned.tuning.pooled.toFixed(1)}주), 범위 안에 든 비율은 ${pct(learned.tuning.inside)}였습니다.` : ""}`}>
             <Table
               head={["종목", "지금", "다음", "바뀔 때"]}
               rows={mine.map(([, a]) => {
@@ -184,7 +188,7 @@ export default async function ForecastPage() {
         <Moves groups={earnings} names={[["all", "모든 발표"], ["beat", "예상보다 좋음"], ["miss", "예상보다 나쁨"], ["grow", "증가 예상"], ["shrink", "감소 예상"]]} />
       </Card>
 
-      <Card title="미국 금리 변경 뒤 주가" result={fed.cut?.n || fed.hike?.n ? "인하·인상 때 평균 움직임" : undefined} desc="2008년 이후 연준이 기준금리를 바꾼 날입니다. 횟수가 적고 같은 날을 여러 종목이 함께 겪어, 확실한 규칙으로 보기는 어렵습니다.">
+      <Card title="미국 금리 변경 뒤 주가" result={fed.cut?.n && fed.hike?.n ? `5일 뒤 시장보다 인하 ${sign(fed.cut.sum[2] / fed.cut.n)} · 인상 ${sign(fed.hike.sum[2] / fed.hike.n)}` : undefined} desc="2008년 이후 연준이 기준금리를 바꾼 날입니다. 횟수가 적고 같은 날을 여러 종목이 함께 겪어, 확실한 규칙으로 보기는 어렵습니다.">
         <Moves groups={fed} names={[["cut", "금리 인하"], ["hike", "금리 인상"]]} />
       </Card>
 

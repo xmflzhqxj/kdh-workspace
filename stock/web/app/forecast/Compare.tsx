@@ -44,6 +44,7 @@ export default function Compare({ stocks }: { stocks: Mine[] }) {
           <p className="mt-1 text-sm leading-6 text-muted">
             ‘그대로일 것’이라고만 했어도 {same}종목이 맞습니다. {h}주 전까지의 자료로 다시 계산한 값입니다.
           </p>
+          {rows.some((r) => r.shown && r.shown !== r.past.now) && <p className="mt-1 text-xs leading-5 text-muted">여기 단계는 수학 계산입니다. 홈 화면은 AI 판단을 따라 다를 수 있습니다.</p>}
           <ul className="panel mt-3 divide-y divide-line px-3.5">
             {rows.map((r) => {
               const ok = r.past.top === r.past.now;
@@ -68,7 +69,7 @@ export default function Compare({ stocks }: { stocks: Mine[] }) {
                       <dd className={`text-xs ${tone(r.past.move)}`}>그 사이 주가 {signed(r.past.move, 1)}</dd>
                     </div>
                   </dl>
-                  {r.shown && r.shown !== r.past.now && <p className="mt-1 text-xs text-muted">홈 화면 단계({r.shown})는 AI 판단, 여기는 수학 계산입니다.</p>}
+                  {r.shown && r.shown !== r.past.now && <p className="mt-1 text-xs text-muted">홈 화면은 {r.shown}</p>}
                 </li>
               );
             })}
