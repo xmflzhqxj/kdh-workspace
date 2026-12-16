@@ -9,7 +9,7 @@ import { completeWeeks, RULE } from "./engine";
 import { backtest, forecasts, grade, paper, series, type Forecast, type Live, type Paper, type Point, type Prediction, type Score } from "./forecast";
 import { fedDates, react, type Reaction } from "./reaction";
 import type { Config } from "./strategy";
-import type { Item, WeekBar } from "./types";
+import type { Item, MarketEvent, WeekBar } from "./types";
 import { isCompany } from "./universe";
 import type { Entry } from "./calendar";
 
@@ -96,6 +96,19 @@ async function reactions(items: Item[]) {
   const fetched = await fedDates().catch(() => null);
   if (fetched) await db.set("fed_dates", fetched);
   const fed = fetched ?? (await db.get<Awaited<ReturnType<typeof fedDates>>>("fed_dates")) ?? [];
+  // 저장해 둔 날짜 뒤의 변경은 앱이 뉴스로 알아챈 것으로 잇는다
+  if (!fetched) {
+    let added = false;
+    for (const e of (await db.get<MarketEvent[]>("events")) ?? []) {
+      if (e.country !== "US" || e.type === "major" || e.ignored) continue;
+      const date = e.since.slice(0, 10).replace(/-/g, "");
+      if (fed.length && date > String(Number(fed[fed.length - 1].date) + 7)) {
+        fed.push({ type: e.type, date });
+        added = true;
+      }
+    }
+    if (added) await db.set("fed_dates", fed);
+  }
   const calendar = (await db.get<Record<string, Entry>>("calendar")) ?? {};
   const indexes = new Map<string, Promise<{ date: string; close: number }[]>>();
   await Promise.all(
