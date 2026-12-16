@@ -5,7 +5,7 @@
  * KB 값(수량·금액·시세)은 쓰지 않는다. 가격은 모두 Yahoo 다.
  */
 import { db } from "./db";
-import { completeWeeks } from "./engine";
+import { completeWeeks, RULE } from "./engine";
 import { backtest, forecasts, grade, paper, series, type Forecast, type Live, type Paper, type Point, type Prediction, type Score } from "./forecast";
 import { fedDates, react, type Reaction } from "./reaction";
 import type { Config } from "./strategy";
@@ -47,7 +47,8 @@ async function weekly(items: Item[], c: Config, week: string) {
   const test = backtest(all);
   const now = forecasts(all, test.weight);
   const weeks = (await db.get<string[]>("pred_weeks")) ?? [];
-  const rows = (await Promise.all(weeks.map((w) => db.get<Prediction[]>(`pred:${w}`)))).flatMap((r) => r ?? []);
+  // 판정 기준이 바뀌기 전의 예측은 지금 기준의 단계와 견줄 수 없어 채점에서 뺀다
+  const rows = (await Promise.all(weeks.map((w) => db.get<Prediction[]>(`pred:${w}`)))).flatMap((r) => r ?? []).filter((r) => (r.rule ?? 4) === RULE);
   const learned: Learned = {
     week,
     at: new Date().toISOString(),
@@ -73,6 +74,7 @@ async function record(items: Item[], learned: Learned) {
   const rows: Prediction[] = fresh.map((i) => ({
     symbol: i.symbol,
     week: learned.week,
+    rule: RULE,
     phase: i.signal!.phase,
     math: i.signal!.math ?? i.signal!.phase,
     action: i.call?.action ?? i.signal!.action,
@@ -90,7 +92,10 @@ async function reactions(items: Item[]) {
   const saved = (await db.get<Record<string, Reaction>>("react")) ?? {};
   const due = items.filter((i) => (i.kind === "stock" || isCompany(i.name)) && (!saved[i.symbol] || Date.now() - Date.parse(saved[i.symbol].at) > STALE)).slice(0, BATCH);
   if (!due.length) return;
-  const fed = await fedDates();
+  // FRED 가 안 닿을 때가 있다. 저장해 둔 날짜를 쓰고, 그것도 없으면 금리 쪽만 비워 두고 내일 다시 읽는다
+  const fetched = await fedDates().catch(() => null);
+  if (fetched) await db.set("fed_dates", fetched);
+  const fed = fetched ?? (await db.get<Awaited<ReturnType<typeof fedDates>>>("fed_dates")) ?? [];
   const calendar = (await db.get<Record<string, Entry>>("calendar")) ?? {};
   const indexes = new Map<string, Promise<{ date: string; close: number }[]>>();
   await Promise.all(
@@ -99,6 +104,7 @@ async function reactions(items: Item[]) {
       if (!stored) return;
       try {
         saved[i.symbol] = await react(i.symbol, stored.ticker, i.market as "KR" | "US" | "JP", calendar[i.symbol]?.past ?? [], fed, indexes);
+        if (!fed.length) saved[i.symbol].at = new Date(Date.now() - STALE + 86400e3).toISOString();
       } catch {
         // 못 읽으면 내일 다시 (한 종목이 계속 앞자리를 막지 않게)
         const old = saved[i.symbol];

@@ -4,8 +4,8 @@ import { readCalendar } from "./calendar";
 import { db } from "./db";
 import { exchangeOf, type Pending } from "./digest";
 import { digest } from "./notify";
-import { countryOf, decide, severeNews, shown } from "./engine";
-import { active, readEvents } from "./events";
+import { countryOf, decide, RULE, severeNews, shown } from "./engine";
+import { active, eventKey, readEvents } from "./events";
 import { readSignal } from "./history";
 import { readHolders } from "./holders";
 import { crossCheck } from "./judge";
@@ -21,7 +21,6 @@ import { isCompany, kindOf, top10 } from "./universe";
 const INDICES = [["^KS11", "코스피"], ["^GSPC", "S&P500"], ["^IXIC", "나스닥"]] as const;
 const MACRO = ["기준금리 결정", "전쟁 휴전 증시", "정부 정책 발표 증시", "국제 유가 증시"];
 const HOUR = 3600e3;
-const RULE = 4; // 판정 규칙을 바꾸면 올린다. 그때 달라진 타이밍은 시장 알림이 아니라 정정 한 건으로 묶는다
 const BUDGET = 20; // 한 번에 차트를 새로 읽는 관심·Top10 종목 수
 const NEWS_BUDGET = 6;
 
@@ -211,6 +210,13 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   if (freshMacro) {
     events = await readEvents(events, c);
     await db.set("events", events);
+    // 한국·일본의 금리 결정은 60일 뒤 지워지므로, 뒤에 견줄 수 있게 따로 쌓는다 (미국은 FRED 에 남는다)
+    const log = (await db.get<{ key: string; type: string; country: string; since: string; title: string }[]>("rate_log")) ?? [];
+    const fresh = events
+      .filter((e) => e.type !== "major" && e.country !== "US")
+      .map((e) => ({ key: `${eventKey(e)}:${e.since.slice(0, 10)}`, type: e.type, country: e.country, since: e.since, title: e.title }))
+      .filter((e) => !log.some((l) => l.key === e.key));
+    if (fresh.length) await db.set("rate_log", [...log, ...fresh]);
   }
   const live = events.filter((e) => active(e));
 

@@ -26,7 +26,7 @@ export async function readCalendar(symbols: { symbol: string; market: string }[]
         const p = await fetchProfile(ticker).catch(() => null);
         const passed = [old?.last, old?.next, p?.next, p?.call].filter((d): d is string => !!d && d < today).sort();
         const base = p ?? old ?? { next: null, estimate: false, call: null, growth: null, margin: null, revenue: null, cashflow: null, debt: null };
-        const past = [...new Set([...(old?.past ?? []), ...[old?.call, p?.call].filter((d): d is string => !!d && d < today)])].sort();
+        const past = [...new Set([...(old?.past ?? []), ...[old?.call, p?.call, old?.estimate === false ? old.next : null].filter((d): d is string => !!d && d < today)])].sort();
         saved[s.symbol] = { ...base, past, next: base.next && base.next >= today ? base.next : null, last: passed.pop() ?? null, at: new Date().toISOString() };
       }),
     );

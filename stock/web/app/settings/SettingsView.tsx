@@ -113,7 +113,7 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
                   {p.last ? (
                     <>
                       {when(p.last.at)} · {p.last.devices}대 중 {p.last.sent}대 보냄
-                      <span className={`block font-semibold ${p.got ? "text-ink" : "text-muted"}`}>{p.got ? "휴대폰이 받았습니다" : "받았다는 회신이 아직 없습니다"}</span>
+                      {p.got && <span className="block font-semibold text-ink">휴대폰이 받았습니다</span>}
                     </>
                   ) : (
                     "다음 알림부터 기록합니다"

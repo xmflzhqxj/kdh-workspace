@@ -240,6 +240,7 @@ export function paper(all: Point[][]): Paper {
 export interface Prediction {
   symbol: string;
   week: string;
+  rule?: number; // 판정 기준 번호 (engine.ts RULE)
   phase: Phase; // 화면에 보인 단계 (AI 판단 포함)
   math: Phase;
   action: Action;

@@ -24,6 +24,9 @@ function friday(week: string) {
   return d.toISOString().slice(0, 10).replace(/-/g, "");
 }
 
+/** 판정 규칙을 바꾸면 올린다. 그때 달라진 타이밍은 시장 알림이 아니라 정정 한 건으로 묶고, 예전 예측은 채점에서 뺀다 */
+export const RULE = 4;
+
 /** 일봉(오래된 것부터)을 주 단위로 묶는다. */
 export function toWeeks(bars: Bar[]): WeekBar[] {
   const weeks: (WeekBar & { total: number; n: number })[] = [];
