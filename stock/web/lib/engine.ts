@@ -223,6 +223,25 @@ function phaseWhy(s: Signal, c: Config) {
   return `${head}이며, ${cause} 뒤 ${still ? `${still} ` : `${flow} 흐름이 이어져 `}${tail}.`;
 }
 
+/** 상세 화면 맨 위에 보이는 핵심: 왜 이 단계인지 한 문장 + 최근 한 달 수치 한 문장. 타이밍 뜻은 제목에 있으므로 뺀다 */
+function phaseShort(s: Signal, c: Config) {
+  const flow = s.phase[0] === "A" ? "상승" : "하락";
+  const m = s.month;
+  const month = m ? ` 최근 한 달 주가 ${rate(m.change)}, 거래량 전 달의 ${m.vol.toFixed(2)}배.` : "";
+  if (Number(s.phase[1]) === 1) {
+    const cause = (s.stageNow ?? 1) > 1 ? `${flow} 흐름으로 막 바뀐 주라 1단계부터 다시 셉니다.` : `거래량이 크게 늘지 않은 ${flow} 흐름입니다.`;
+    return `${cause}${month}`;
+  }
+  const { by, vol, week } = s.since;
+  const cause =
+    by === "level"
+      ? `4주 평균 거래량이 평소의 ${vol.toFixed(1)}배로 폭발`
+      : by === "weeks"
+        ? `거래량이 평소의 ${c.volUp}배를 넘는 주가 ${c.upWeeks}번 이상`
+        : "거래량 증가";
+  return `${md(week)} 주까지 ${cause}한 뒤 ${flow} 흐름이 이어지고 있습니다.${month}`.replace("번 이상한 뒤", "번 이상 나온 뒤");
+}
+
 /** AI 의 문장 앞에 붙이는 실제 수치 (지침 5번) */
 const measured = (s: Signal) => (s.month ? `최근 한 달(${md(s.month.from)}~${md(s.month.to)}) 주가 ${rate(s.month.change)}, 거래량 전 달의 ${s.month.vol.toFixed(2)}배. ` : "");
 
@@ -238,7 +257,7 @@ export function severeNews(item: Facts, c: Config) {
 export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config, before?: Call | null): Call {
   const country = countryOf(item.name, item.market);
   const up = s.phase[0] === "A";
-  const make = (action: Action, rule: string, why: string): Call => ({ action, rule, why, week: s.week });
+  const make = (action: Action, rule: string, why: string, short = why): Call => ({ action, rule, why, short, week: s.week });
   const major = events.filter((e) => e.type === "major");
 
   const hit = major.find((e) => e.country === country);
@@ -278,7 +297,7 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
   }
 
   if (s.ai && s.math && s.phase !== s.math) {
-    return make(s.action, `AI-${s.phase}`, `${measured(s)}${s.ai.reason} (수학 계산 ${s.math}, AI 판단 ${s.phase}: AI 판단을 따릅니다)`);
+    return make(s.action, `AI-${s.phase}`, `${measured(s)}${s.ai.reason} (수학 계산 ${s.math}, AI 판단 ${s.phase}: AI 판단을 따릅니다)`, `AI 가 거래량 흐름을 보고 ${s.math} 대신 ${s.phase} 로 판단했습니다. ${measured(s)}`.trim());
   }
-  return make(s.action, `C-${s.phase}`, phaseWhy(s, c));
+  return make(s.action, `C-${s.phase}`, phaseWhy(s, c), phaseShort(s, c));
 }

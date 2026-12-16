@@ -402,7 +402,15 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       </div>
 
       <header className="flex items-center justify-between gap-3">
-        <h1 className="min-w-0 text-[2rem] font-bold leading-tight tracking-tight">주식 알리미</h1>
+        {/* 새 버전 알림은 가계부와 같게: 제목 아래 파란 글자 + 새로고침 아이콘의 빨간 점 */}
+        <div className="min-w-0">
+          <h1 className="text-[2rem] font-bold leading-tight tracking-tight">주식 알리미</h1>
+          {stale && !refreshing && (
+            <button type="button" onClick={refresh} className="press -mb-3.5 -ml-1.5 -mt-3 block rounded-lg px-1.5 py-3.5 text-xs font-medium text-down">
+              새 버전으로 업데이트
+            </button>
+          )}
+        </div>
         <div className="flex shrink-0 items-center gap-2">
           <Link href="/settings" prefetch aria-label="설정" className={`press ${iconButton}`}>
             <GearIcon />
@@ -415,15 +423,6 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       </header>
       <p className="num mt-0.5 flex items-center gap-1 text-xs text-muted">{syncing && <Spinner />}{account.live ? `KB ${when(account.live)}` : account.error ? "KB 잔고 못 읽음" : "KB 확인 중"}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
 
-      {stale && !refreshing && (
-        <div role="status" className="panel mt-3 flex items-center justify-between gap-3 px-4 py-3">
-          <p className="min-w-0 text-sm leading-5">
-            <b>새 버전이 있습니다. 새로고침해 주세요</b>
-            <span className="num block text-xs text-muted">내 화면 {when(process.env.NEXT_PUBLIC_BUILD!)} → 최신 {when(stale)}</span>
-          </p>
-          <button type="button" className="btn shrink-0 !bg-primary text-white" onClick={refresh}>새로고침</button>
-        </div>
-      )}
       {refreshing && <div className="mt-2"><LoadBar kind="scan" label="차트·뉴스를 새로 분석하는 중" fallback={15000} /></div>}
       {(scanError || task.message) && !task.busy && <p role="alert" className="mt-3 rounded-xl bg-up-soft px-4 py-3 text-sm text-up">{scanError || task.message}</p>}
       {(account.error || (snapshot?.kbError && !(account.live && account.live > snapshot.scannedAt))) && (
@@ -469,10 +468,6 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
         }}
       />
 
-      <Link href="/forecast" className="panel press mt-3 flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm">
-        <b>예측과 실제</b>
-        <span className="text-xs text-muted">얼마나 맞았는지 보기</span>
-      </Link>
       <Schedules views={[...owned, ...[...topList, ...watched].filter((v) => !mine.has(v.symbol) && watch.some((w) => w.symbol === v.symbol))]} onPick={jump} />
 
       <Tabs

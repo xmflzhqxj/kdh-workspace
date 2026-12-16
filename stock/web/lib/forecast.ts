@@ -200,6 +200,35 @@ export function forecasts(all: Point[][], weight: number): (Forecast | null)[] {
   });
 }
 
+/** h주 전까지의 자료만으로 그때 다시 계산한 예측과, 지금 실제 */
+export interface Past {
+  h: number;
+  from: string; // 예측한 시점의 주
+  was: Phase;
+  top: Phase; // h주 뒤(지금) 가장 높게 본 단계
+  p: number;
+  to: string; // 지금 주
+  now: Phase;
+  move: number; // 그 사이 주가 %
+}
+
+/** 종목 순서는 all 과 같다. 뒤의 h주를 잘라내고 계산해 앞날을 훔쳐보지 않는다 */
+export function lookback(all: Point[][], weight: number): Past[][] {
+  const out: Past[][] = all.map(() => []);
+  for (const h of HORIZONS) {
+    const cut = all.map((points) => points.slice(0, -h));
+    forecasts(cut, weight).forEach((f, i) => {
+      const odds = f?.odds.find((o) => o.h === h);
+      if (!odds) return;
+      const then = cut[i][cut[i].length - 1];
+      const now = all[i][all[i].length - 1];
+      const p = Math.max(...odds.probs);
+      out[i].push({ h, from: then.w, was: then.phase, top: PHASES[odds.probs.indexOf(p)], p, to: now.w, now: now.phase, move: (now.c / then.c - 1) * 100 });
+    });
+  }
+  return out;
+}
+
 export interface Paper {
   stocks: number;
   follow: number; // 신호대로 했을 때 연평균 수익률(%) 가운데 값

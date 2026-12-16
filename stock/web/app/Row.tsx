@@ -242,6 +242,57 @@ function Factors({ list, act, growth }: { list: Factor[]; act: string; growth?: 
   );
 }
 
+const STAGE: Record<string, string> = { A1: "상승 초입", A2: "상승 지속", A3: "상승 거래량 폭발", B1: "하락 초입", B2: "하락 지속", B3: "하락 거래량 폭발" };
+const SPECIAL: Record<string, string> = {
+  "X-MAJOR": "나라의 중대한 변수",
+  "X-SEVERE": "회사의 중대한 뉴스",
+  "X-SPILL": "다른 나라의 중대한 변수가 번짐",
+  "X-RATE-CUT": "중앙은행 금리 인하",
+  "X-SPIKE": "한 주 거래량 폭발과 급등",
+  "X-GOOD-FLAT": "호재에도 주가 하락",
+  "X-BAD-HOLD": "악재에도 주가가 버팀",
+};
+
+/** 지금 단계가 4주 뒤에도 같았던 비율과, 그 밖에 가장 많았던 단계 */
+function Chance({ forecast, phase }: { forecast?: Forecast; phase: string }) {
+  const probs = forecast?.odds[0]?.probs;
+  if (!forecast || !probs) return null;
+  const here = forecast.phase;
+  const next = probs.map((p, i) => [p, PHASES[i]] as const).filter(([, n]) => n !== here).sort((a, b) => b[0] - a[0])[0];
+  return (
+    <p className="num mt-1.5 text-sm leading-6">
+      {here !== phase && <span className="block text-muted">확률은 수학 계산 단계({here}) 기준입니다.</span>}
+      4주 뒤에도 {here}일 확률 <b className="text-lg">{pct(probs[PHASES.indexOf(here)])}</b>
+      {next && next[0] >= 0.005 && <span className="text-muted"> · 다음 후보 {next[1]} {pct(next[0])}</span>}
+    </p>
+  );
+}
+
+/** 결론에 걸린 사건만 한 줄씩. "반영"은 타이밍을 바꾼 것, "참고"는 함께 볼 것 */
+function Happened({ view, heavy, left }: { view: View; heavy?: string; left: number | null }) {
+  const special = view.call && SPECIAL[view.call.rule];
+  const rows: { key: string; used?: boolean; text: React.ReactNode }[] = [];
+  if (special) rows.push({ key: "special", used: true, text: `${special}: 단계보다 앞서 적용` });
+  if (heavy && !special) rows.push({ key: "heavy", text: <span className="line-clamp-2">{heavy}</span> });
+  if (view.schedule && left != null && left >= 0 && left <= 14)
+    rows.push({ key: "earn", text: <>실적발표 {md(view.schedule.date)} ({left === 0 ? "오늘" : `${left}일 뒤`}) <Outlook growth={view.schedule.growth} /></> });
+  for (const f of view.factors ?? []) {
+    if (f.rule === "M-RATE-DOWN" && view.call?.rule !== "X-RATE-CUT") rows.push({ key: f.rule, text: "중앙은행 금리 인하" });
+    if (f.rule === "E-RATE") rows.push({ key: f.rule, text: "금리 인상 (이것만으로 팔지는 않음)" });
+  }
+  if (!rows.length) return <p className="mt-3 border-t border-ink/10 pt-2.5 text-sm text-muted">걸려 있는 사건 없음 · 단계만으로 판단</p>;
+  return (
+    <ul className="mt-3 space-y-1.5 border-t border-ink/10 pt-2.5 text-sm leading-6">
+      {rows.map((x) => (
+        <li key={x.key} className="flex gap-2">
+          <b className={`shrink-0 text-xs leading-6 ${x.used ? "text-ink" : "text-muted"}`}>{x.used ? "반영" : "참고"}</b>
+          <div className="min-w-0">{x.text}</div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
   const s = view.signal;
   const t = view.trend;
@@ -324,17 +375,33 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
 
       <div className="space-y-4 px-3.5 pb-5 pt-1">
         {s && act && (
-          <div className="rounded-xl bg-soft px-3.5 py-3">
-            <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
-              현재 단계: {s.phase}
+          <div className="rounded-xl bg-soft px-3.5 py-3.5">
+            <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xl font-bold">
+              {s.phase} {STAGE[s.phase]}
               <Timing action={act} />
-            </p>
+            </h3>
+            <Chance forecast={view.forecast} phase={s.phase} />
             {view.call && (
-              <p className="mt-1 text-sm leading-6">
-                <b>이유:</b> {view.call.why}
+              <p className="mt-2 text-sm leading-6">
+                {view.call.short ?? view.call.why}
                 {!owned && (view.call.action === "매도" || view.call.action === "보유") && " 갖고 있지 않으니 사지 않고 기다립니다."}
               </p>
             )}
+            <Happened view={view} heavy={view.cautions?.find((c) => c.startsWith("중대한"))} left={left} />
+          </div>
+        )}
+        {view.error && <p role="alert" className="text-sm text-up">{view.error}. 잠시 뒤 새로고침해 주세요.</p>}
+        <details className="group/more">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-xl border border-line px-3.5 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+            상세 설명 · 가격 · 차트
+            <svg viewBox="0 0 16 16" className="size-4 text-muted group-open/more:rotate-180" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </summary>
+          <div className="space-y-4 pt-3">
+        {s && act && (
+          <div>
+            {view.call && <p className="text-sm leading-6">{view.call.why}</p>}
             <Factors list={factors} act={act} growth={view.schedule?.growth} />
             {s.gauge && <Nearness g={s.gauge} forecast={view.forecast} phase={s.phase} />}
             <Reactions r={view.reaction} agent={view.agent} />
@@ -348,7 +415,6 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
             )}
           </div>
         )}
-        {view.error && <p role="alert" className="text-sm text-up">{view.error}. 잠시 뒤 새로고침해 주세요.</p>}
         {price != null && (
           <p className="num text-2xl font-bold">
             {money(price, view.market)}
@@ -398,6 +464,8 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
             <div><dt className="text-xs text-muted">평가금액</dt><dd className="font-semibold">{won(view.valueKrw)}</dd></div>
           </dl>
         )}
+          </div>
+        </details>
         <div>
           <h3 className="text-sm font-bold">최근 뉴스</h3>
           {view.newsFailed && <p className="text-xs text-up">이번에는 뉴스를 못 불러와 직전 내용을 보여줍니다.</p>}

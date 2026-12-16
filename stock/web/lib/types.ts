@@ -161,7 +161,8 @@ export interface MarketEvent {
 export interface Call {
   action: Action;
   rule: string; // STRATEGY.md 규칙 ID
-  why: string; // 핵심 한 문장
+  why: string; // 이유 전체 문장
+  short?: string; // 상세 화면 맨 위의 핵심 1~2문장
   week: string;
 }
 

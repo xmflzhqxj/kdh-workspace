@@ -91,8 +91,8 @@ export function Reactions({ r, agent }: { r?: Reaction; agent?: Agent }) {
   const now = [...(agent?.events ?? [])].filter((e) => e.date).sort((a, b) => b.date!.localeCompare(a.date!)).slice(0, 8);
   if (!past.length && !shocks.length && !now.length) return null;
   return (
-    <details className="mt-2 border-t border-line pt-2">
-      <summary className="press cursor-pointer py-1 text-sm font-semibold">이 종목은 실적·금리·큰 사건 때 어땠나 <span aria-hidden className="text-muted">▾</span></summary>
+    <div className="mt-2 border-t border-line pt-2">
+      <h4 className="text-xs font-semibold text-muted">이 종목은 실적·금리·큰 사건 때 어땠나</h4>
       {!!past.length && (
         <>
           <p className="mt-2 text-xs text-muted">지난 발표·결정 뒤, 시장보다 더 움직인 평균</p>
@@ -156,6 +156,6 @@ export function Reactions({ r, agent }: { r?: Reaction; agent?: Agent }) {
         </>
       )}
       <p className="mt-2 text-xs leading-5 text-muted">횟수가 적어 참고만 합니다. 같은 일이 와도 똑같이 움직이지는 않습니다.</p>
-    </details>
+    </div>
   );
 }

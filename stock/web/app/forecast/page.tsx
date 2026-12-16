@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { db } from "@/lib/db";
+import { mine as myStocks } from "@/lib/mine";
+import Compare from "./Compare";
 import { md } from "@/lib/insight";
 import { SCORE_WEEKS, type Agents, type Learned } from "@/lib/learn";
 import { DAYS, merge, type Groups, type Reaction } from "@/lib/reaction";
@@ -14,13 +16,22 @@ const tone = (v: number) => (v > 0 ? "text-up" : v < 0 ? "text-down" : "text-mut
 const iso = (w: string) => `${w.slice(0, 4)}-${w.slice(4, 6)}-${w.slice(6, 8)}`;
 const day = (w: string) => `${w.slice(0, 4)}.${Number(w.slice(4, 6))}.${Number(w.slice(6, 8))}`;
 
-function Card({ title, desc, children }: { title: string; desc: string; children: ReactNode }) {
+/** 제목이 곧 결론이다. 설명과 표는 펼쳐야 보인다 */
+function Card({ title, result, desc, children }: { title: string; result?: string; desc: string; children: ReactNode }) {
   return (
-    <section className="panel mt-3 p-4">
-      <h2 className="font-bold">{title}</h2>
-      <p className="mt-1 text-xs leading-5 text-muted">{desc}</p>
-      {children}
-    </section>
+    <details className="panel mt-2 overflow-hidden">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 [&::-webkit-details-marker]:hidden">
+        <span>
+          <span className="block text-xs text-muted">{title}</span>
+          <span className="num block text-sm font-bold">{result ?? "아직 기록 없음"}</span>
+        </span>
+        <span className="shrink-0 text-xs text-muted">보기</span>
+      </summary>
+      <div className="px-4 pb-4">
+        <p className="text-xs leading-5 text-muted">{desc}</p>
+        {children}
+      </div>
+    </details>
   );
 }
 
@@ -61,7 +72,9 @@ function Moves({ groups, names }: { groups: Groups; names: [string, string][] })
 
 export default async function ForecastPage() {
   const [learned, react, weeks, agents] = await Promise.all([db.get<Learned>("learn"), db.get<Record<string, Reaction>>("react"), db.get<string[]>("pred_weeks"), db.get<Agents>("agents")]);
-  const mine = Object.entries(agents ?? {}).filter(([, a]) => a.active && a.profile).sort(([, a], [, b]) => a.profile!.mid.localeCompare(b.profile!.mid));
+  const stocks = await myStocks(learned);
+  const liked = new Set(stocks.map((x) => x.symbol));
+  const mine = Object.entries(agents ?? {}).filter(([s, a]) => liked.has(s) && a.active && a.profile).sort(([, a], [, b]) => a.profile!.mid.localeCompare(b.profile!.mid));
   const outcomes = Object.values(agents ?? {}).flatMap((a) => a.log.map((o) => ({ ...o, name: a.name }))).sort((a, b) => b.actual.localeCompare(a.actual));
   const tracked = Object.values(agents ?? {}).flatMap((a) => a.events.map((e) => ({ ...e, name: a.name }))).filter((e) => e.date).sort((a, b) => b.date!.localeCompare(a.date!));
   const move = (v?: number) => (v == null ? "-" : <span className={tone(v)}>{sign(v)}</span>);
@@ -76,16 +89,17 @@ export default async function ForecastPage() {
   return (
     <main className="mx-auto max-w-2xl px-4 pb-10 pt-[max(1rem,env(safe-area-inset-top))]">
       <div className="flex items-center gap-2">
-        <Link href="/" aria-label="홈으로" className="press grid size-11 place-items-center rounded-full bg-card"><ChevronLeft /></Link>
+        <Link href="/settings" aria-label="설정으로" className="press grid size-11 place-items-center rounded-full bg-card"><ChevronLeft /></Link>
         <h1 className="text-2xl font-extrabold">예측과 실제</h1>
       </div>
-      <p className="mt-2 text-sm leading-6 text-muted">과거 기록으로 앞날을 추측하고, 그 날이 지나면 맞았는지 셉니다. 여기 값은 참고일 뿐이고 매수·매도 타이밍을 바꾸지 않습니다.</p>
+      <Compare stocks={stocks} />
+      <h2 className="mt-7 text-sm font-bold text-muted">더 보기</h2>
 
       {!learned ? (
         <p className="panel mt-3 p-4 text-sm">아직 계산 전입니다. 다음 분석이 끝나면 나타납니다.</p>
       ) : (
         <>
-          <Card title="단계 예측이 맞은 비율" desc={`${day(learned.from)}부터의 기록을 해마다, 그 전 자료만 보고 예측해 채점했습니다. '그대로'는 아무 계산 없이 "지금 단계가 이어진다"고만 말했을 때입니다. 이보다 높아야 예측에 뜻이 있습니다.`}>
+          <Card title="과거 채점" result={learned.scores[0] && `4주 뒤 단계 ${pct(learned.scores[0].hit)} 맞음 · 그대로 ${pct(learned.scores[0].same)}`} desc={`${day(learned.from)}부터의 기록을 해마다, 그 전 자료만 보고 예측해 채점했습니다. '그대로'는 아무 계산 없이 "지금 단계가 이어진다"고만 말했을 때입니다. 이보다 높아야 예측에 뜻이 있습니다.`}>
             <Table
               head={["언제", "예측", "그대로", "오를지", "늘 오른다"]}
               rows={learned.scores.map((s) => [`${s.h}주 뒤`, <b key="h">{pct(s.hit)}</b>, pct(s.same), <b key="u">{pct(s.upHit)}</b>, pct(s.upBase)])}
@@ -93,7 +107,7 @@ export default async function ForecastPage() {
             <p className="num mt-2 text-xs leading-5 text-muted">채점 {learned.scores[0]?.n.toLocaleString("ko-KR")}건 안팎. 종목 자신의 기록을 전체 평균과 섞는 세기는 오차가 가장 작은 값({learned.weight})으로 매주 다시 고릅니다.</p>
           </Card>
 
-          <Card title="지금부터의 기록" desc="매주 그때의 단계와 4·13·26주 뒤 예측을 적어 두고 고치지 않습니다. 과거 채점이 앞으로도 맞는지는 이 기록만 알려줍니다.">
+          <Card title="지금부터 적는 예측" result={`${weeks?.length ?? 0}주 기록${!live?.scores[0]?.n && firstGrade ? ` · 첫 채점 ${md(firstGrade)} 무렵` : ""}`} desc="매주 그때의 단계와 4·13·26주 뒤 예측을 적어 두고 고치지 않습니다. 과거 채점이 앞으로도 맞는지는 이 기록만 알려줍니다.">
             <p className="num mt-3 text-sm">기록 {weeks?.length ?? 0}주{first && ` (${day(first)}부터)`}{firstGrade && !live?.scores[0]?.n && ` · 첫 채점 ${md(firstGrade)} 무렵`}</p>
             {!!live?.scores[0]?.n && (
               <Table
@@ -105,7 +119,7 @@ export default async function ForecastPage() {
             {!!live?.split.n && <p className="num mt-1 text-sm">수학과 AI 가 갈린 {live.split.n}건: AI 가 맞음 {live.split.ai}, 수학이 맞음 {live.split.math}</p>}
           </Card>
 
-          <Card title="실제로 낸 신호의 성적" desc="지금부터 앱이 낸 매수·매도타이밍을 모두 적고 4·13·26주 뒤에 채점합니다. 매수는 전체 종목 평균보다 더 올랐으면, 매도는 덜 올랐으면 맞은 것입니다. 작은 숫자는 평균과의 차이입니다. 규칙은 스스로 바뀌지 않고, 한 종류가 30건 넘게 채점되면 그때 함께 검토합니다.">
+          <Card title="앱이 낸 매수·매도 신호" result={Object.keys(learned.score ?? {}).length ? "채점 중" : undefined} desc="지금부터 앱이 낸 매수·매도타이밍을 모두 적고 4·13·26주 뒤에 채점합니다. 매수는 전체 종목 평균보다 더 올랐으면, 매도는 덜 올랐으면 맞은 것입니다. 작은 숫자는 평균과의 차이입니다. 규칙은 스스로 바뀌지 않고, 한 종류가 30건 넘게 채점되면 그때 함께 검토합니다.">
             {Object.keys(learned.score ?? {}).length ? (
               <Table
                 head={["신호", ...SCORE_WEEKS.map((h) => `${h}주 뒤`)]}
@@ -130,7 +144,7 @@ export default async function ForecastPage() {
             )}
           </Card>
 
-          <Card title="종목별: 다음 변화는 언제" desc={`종목마다 그 종목의 기록을 전체 기록과 섞어 추측합니다. 날짜는 그 주의 월요일이고, 괄호는 절반이 들어가는 범위입니다.${learned.tuning ? ` 과거 ${learned.tuning.n.toLocaleString("ko-KR")}구간 채점에서 기간 오차는 평균 ${learned.tuning.error.toFixed(1)}주(전체 기록만 쓰면 ${learned.tuning.pooled.toFixed(1)}주), 범위 안에 든 비율은 ${pct(learned.tuning.inside)}였습니다.` : ""}`}>
+          <Card title="내 종목의 다음 변화" result={`${mine.length}종목의 예상 시점`} desc={`종목마다 그 종목의 기록을 전체 기록과 섞어 추측합니다. 날짜는 그 주의 월요일이고, 괄호는 절반이 들어가는 범위입니다.${learned.tuning ? ` 과거 ${learned.tuning.n.toLocaleString("ko-KR")}구간 채점에서 기간 오차는 평균 ${learned.tuning.error.toFixed(1)}주(전체 기록만 쓰면 ${learned.tuning.pooled.toFixed(1)}주), 범위 안에 든 비율은 ${pct(learned.tuning.inside)}였습니다.` : ""}`}>
             <Table
               head={["종목", "지금", "다음", "바뀔 때"]}
               rows={mine.map(([, a]) => {
@@ -145,7 +159,7 @@ export default async function ForecastPage() {
             />
           </Card>
 
-          <Card title="추측한 날이 왔을 때" desc="단계가 바뀔 때마다 처음 추측한 기간과 견줍니다. 지금부터 쌓입니다.">
+          <Card title="추측한 날의 결과" result={outcomes.length ? `${outcomes.length}건` : undefined} desc="단계가 바뀔 때마다 처음 추측한 기간과 견줍니다. 지금부터 쌓입니다.">
             {outcomes.length ? (
               <Table head={["종목", "추측", "실제", "결과"]} rows={outcomes.slice(0, 30).map((o) => [o.name, `${o.phase}→${o.next} ${md(iso(o.mid))}`, `${o.became} ${md(iso(o.actual))}`, <span key="r">{o.result}{!!o.reasons.length && <span className="block text-muted">{o.reasons[0]}</span>}</span>])} />
             ) : (
@@ -153,7 +167,7 @@ export default async function ForecastPage() {
             )}
           </Card>
 
-          <Card title="신호대로 했다면" desc={`과거에 매수타이밍에 사서 매도타이밍에 팔았다면과, 그냥 들고 있었다면의 비교입니다(${learned.paper.stocks}종목의 가운데 값, 수학 단계, 세금·수수료 제외).`}>
+          <Card title="신호대로 했다면 (과거)" result={`연 ${sign(learned.paper.follow)} · 그냥 보유 ${sign(learned.paper.hold)}`} desc={`과거에 매수타이밍에 사서 매도타이밍에 팔았다면과, 그냥 들고 있었다면의 비교입니다(${learned.paper.stocks}종목의 가운데 값, 수학 단계, 세금·수수료 제외).`}>
             <Table
               head={["", "연평균", "가장 크게 내려간 폭"]}
               rows={[
@@ -166,15 +180,15 @@ export default async function ForecastPage() {
         </>
       )}
 
-      <Card title="실적발표 뒤 며칠" desc={`발표 전날 종가에서, 시장 지수의 움직임을 뺀 평균입니다(${all.filter((r) => r.earnings.all).length}종목). 아래 작은 숫자는 시장보다 더 오른 비율입니다. '예상보다 좋음'은 발표 뒤에야 알 수 있고, '1년 전보다 증가 예상'은 발표 전에 알 수 있습니다.`}>
+      <Card title="실적발표 뒤 주가" result={earnings.all?.n ? `5일 뒤 시장보다 평균 ${sign(earnings.all.sum[2] / earnings.all.n)}` : undefined} desc={`발표 전날 종가에서, 시장 지수의 움직임을 뺀 평균입니다(${all.filter((r) => r.earnings.all).length}종목). 아래 작은 숫자는 시장보다 더 오른 비율입니다. '예상보다 좋음'은 발표 뒤에야 알 수 있고, '1년 전보다 증가 예상'은 발표 전에 알 수 있습니다.`}>
         <Moves groups={earnings} names={[["all", "모든 발표"], ["beat", "예상보다 좋음"], ["miss", "예상보다 나쁨"], ["grow", "증가 예상"], ["shrink", "감소 예상"]]} />
       </Card>
 
-      <Card title="미국 금리 변경 뒤 며칠" desc="2008년 이후 연준이 기준금리를 바꾼 날입니다. 횟수가 적고 같은 날을 여러 종목이 함께 겪어, 확실한 규칙으로 보기는 어렵습니다.">
+      <Card title="미국 금리 변경 뒤 주가" result={fed.cut?.n || fed.hike?.n ? "인하·인상 때 평균 움직임" : undefined} desc="2008년 이후 연준이 기준금리를 바꾼 날입니다. 횟수가 적고 같은 날을 여러 종목이 함께 겪어, 확실한 규칙으로 보기는 어렵습니다.">
         <Moves groups={fed} names={[["cut", "금리 인하"], ["hike", "금리 인상"]]} />
       </Card>
 
-      <Card title="일정이 뜬 뒤의 기록" desc="지금부터 쌓습니다. 실적발표·금리 결정·전쟁·정책 뉴스가 처음 뜬 날(첫 뉴스), 그날부터 일정 전날까지(전), 그날(당일), 5·20거래일 뒤를 시장보다 얼마나 움직였는지로 적습니다.">
+      <Card title="실적·금리·사건 뒤 기록" result={tracked.length ? `${tracked.length}건` : undefined} desc="지금부터 쌓습니다. 실적발표·금리 결정·전쟁·정책 뉴스가 처음 뜬 날(첫 뉴스), 그날부터 일정 전날까지(전), 그날(당일), 5·20거래일 뒤를 시장보다 얼마나 움직였는지로 적습니다.">
         {tracked.length ? (
           <Table
             head={["종목·일정", "첫 뉴스", "전", "당일", "5일", "20일"]}

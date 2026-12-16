@@ -18,6 +18,7 @@ interface Props {
   ai: boolean;
   usage: Usage | null;
   chat: { date: string; n: number } | null;
+  record: string; // 예측과 실제의 결론 한 줄
 }
 
 const wide = "btn flex min-h-12 w-full items-center justify-center gap-2";
@@ -66,7 +67,7 @@ function Trades({ trades }: { trades: Trade[] }) {
   );
 }
 
-export default function SettingsView({ pushes, snapshot, alerts, expiry, passkeyCount, ai, usage, chat }: Props) {
+export default function SettingsView({ pushes, snapshot, alerts, expiry, passkeyCount, ai, usage, chat, record }: Props) {
   const router = useRouter();
   const task = useTask();
   const push = usePush();
@@ -85,6 +86,14 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
         {(busy || message) && (
           <p role="status" className="flex items-center gap-2 rounded-xl bg-card px-4 py-3 text-sm font-medium shadow-card">{busy && <Spinner />}{message}</p>
         )}
+
+        <Link href="/forecast" className="panel press flex min-h-16 items-center justify-between gap-3 px-4 py-3">
+          <span>
+            <b className="block">예측과 실제</b>
+            <span className="num block text-sm text-muted">{record}</span>
+          </span>
+          <span className="shrink-0 text-xs text-muted">종목별 보기</span>
+        </Link>
 
         <Card title="로그인과 알림" desc="알림은 평일에만, 장이 닫히기 1시간 전에 옵니다. 국내장 오후 2:30, 미국장 새벽 5:00(서머타임에는 4:00). 로그인은 1년에 한 번입니다.">
           <button className={`${wide} !bg-primary text-white`} disabled={busy} onClick={() => run(async () => { const r = await registerFace(); router.refresh(); return r; })}>
@@ -162,12 +171,11 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
           </Card>
         )}
 
-        <Card title="AI 교차 판단" desc="수학 계산과 AI(무료 Gemini)가 따로 단계를 정하고, 다르면 AI를 따릅니다. 같은 방향에서는 단계 숫자가 내려가지 않습니다.">
-          <p className="text-sm leading-6">
-            {ai ? <b>켜져 있습니다.</b> : <><b>꺼져 있습니다.</b> Gemini API 키를 넣으면 켜집니다. 지금은 수학 계산만 씁니다.</>}
+        <Card title="AI 교차 판단">
+          <p className="num text-sm leading-6">
+            <b>{ai ? "켜져 있습니다" : "꺼져 있습니다"}</b>
+            {(usage || chat) && <span className="text-muted">{usage ? ` · 분석 ${usage.n}번` : ""}{chat ? ` · 상담 ${chat.n}번` : ""}</span>}
           </p>
-          {chat && <p className="num text-xs leading-5 text-muted">상담 채팅: {chat.date} {chat.n}번 사용 (앱은 하루 200번에서 멈춤). 좋은 모델(Flash)을 하루 20번 먼저 쓰고, 그 뒤는 Flash Lite 를 씁니다. 날짜는 태평양 시간 기준입니다.</p>}
-          {usage && <p className="num text-xs leading-5 text-muted">{usage.date} 사용 {usage.n}번{usage.model ? ` · ${usage.model}` : ""}. 앱은 하루 100번에서 멈춥니다. 무료 한도는 하루 500번입니다.</p>}
           {snapshot?.opinion && <p className="whitespace-pre-line text-sm leading-6"><b>AI 의견</b> {snapshot.opinion}</p>}
         </Card>
 

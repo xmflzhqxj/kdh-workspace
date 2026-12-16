@@ -7,7 +7,7 @@
 import { advance, causeWeeks, estimator, phaseOf, runsOf, signalStates, tune, addWeeks, type Open, type Outcome, type Profile, type Run, type Tuning } from "./agent";
 import { db } from "./db";
 import { completeWeeks, countryOf, RULE } from "./engine";
-import { backtest, forecasts, grade, paper, series, type Forecast, type Live, type Paper, type Point, type Prediction, type Score } from "./forecast";
+import { backtest, forecasts, grade, lookback, paper, series, type Forecast, type Live, type Paper, type Past, type Point, type Prediction, type Score } from "./forecast";
 import { kstDay, daysUntil } from "./insight";
 import { fetchSeries } from "./market";
 import { fedDates, indexOf, react, type Reaction } from "./reaction";
@@ -26,6 +26,7 @@ export interface Learned {
   paper: Paper;
   live: Live;
   now: Record<string, Forecast>;
+  past?: Record<string, Past[]>; // 지난 시점의 예측을 다시 계산한 것
   tuning?: Tuning;
   rule?: number; // 계산에 쓴 판정 기준
   score?: Scorecard;
@@ -246,7 +247,9 @@ async function weekly(items: Item[], c: Config, week: string) {
   const lost = [...new Set(calls.map((x) => x.symbol))].filter((s) => !loaded.has(s) && !rest.has(s));
   const more = await load(lost.map((symbol) => ({ symbol, market: marketOf(symbol) }) as Item), c);
   const score = scorecard(calls, new Map([...loaded, ...rest, ...more].map(([s, v]) => [s, v.points])));
+  const past = lookback(all, test.weight);
   const learned: Learned = {
+    past: Object.fromEntries(symbols.map((s, k) => [s, past[k]])),
     tuning,
     rule: RULE,
     score,
@@ -347,7 +350,7 @@ export async function learn(items: Item[], c: Config, macro: News[] = []) {
   if (week) {
     let learned = await db.get<Learned>("learn");
     // 새 주가 되었거나 처음 보는 종목(Top 10 교체, 새 관심)이 있으면 과거 전체로 바로 계산한다
-    if (learned?.week !== week || learned.rule !== RULE || !learned.seen || items.some((i) => i.signal && !learned!.seen!.includes(i.symbol))) learned = await weekly(items, c, week);
+    if (learned?.week !== week || learned.rule !== RULE || !learned.seen || !learned.past || items.some((i) => i.signal && !learned!.seen!.includes(i.symbol))) learned = await weekly(items, c, week);
     await record(items, learned);
     await review(learned);
   }

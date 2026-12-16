@@ -1,5 +1,7 @@
 import type { Usage } from "@/lib/ai";
 import { db } from "@/lib/db";
+import type { Learned } from "@/lib/learn";
+import { mine } from "@/lib/mine";
 import type { PushLog } from "@/lib/notify";
 import { daysLeft } from "@/lib/expiry";
 import { passkeys } from "@/lib/passkey";
@@ -25,5 +27,7 @@ export default async function SettingsPage() {
       return { market, last: last ?? null, got: last ? await db.get<string>(`ack:${last.id}`) : null };
     }),
   );
-  return <SettingsView pushes={pushes} snapshot={snapshot} alerts={alerts} expiry={expiry} passkeyCount={keys.length} ai={!!process.env.GEMINI_API_KEY} usage={usage} chat={chat} />;
+  const past = (await mine(await db.get<Learned>("learn"))).flatMap((s) => s.past.filter((x) => x.h === 4));
+  const record = past.length ? `4주 전 예측, ${past.length}종목 중 ${past.filter((x) => x.top === x.now).length}종목 맞음` : "다음 분석 뒤에 나타납니다";
+  return <SettingsView record={record} pushes={pushes} snapshot={snapshot} alerts={alerts} expiry={expiry} passkeyCount={keys.length} ai={!!process.env.GEMINI_API_KEY} usage={usage} chat={chat} />;
 }
