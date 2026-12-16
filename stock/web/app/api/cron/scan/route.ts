@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { sameSecret } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { learn } from "@/lib/learn";
+import { loadStrategy } from "@/lib/strategy";
+import type { Snapshot } from "@/lib/types";
 import { remindExpiry } from "@/lib/expiry";
 import { sendPush } from "@/lib/push";
 import { runScan } from "@/lib/scan";
@@ -13,10 +16,17 @@ export async function POST(req: Request) {
   if (!sameSecret(sent, (await db.get<string>("cron_token")) ?? undefined)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const origin = new URL(req.url).origin;
   await remindExpiry(origin);
+  const started = Date.now();
   try {
     const result = await runScan(origin);
     if (result.total && result.failed * 2 >= result.total) await warn(origin, `${result.total}개 중 ${result.failed}개 종목의 시세를 못 받았습니다.`);
-    return NextResponse.json({ ok: true, ...result });
+    // 예측 기록은 시간이 남을 때만. 실패해도 알림에는 영향이 없다
+    let learned: string | undefined;
+    if (Date.now() - started < 30e3) {
+      const snapshot = await db.get<Snapshot>("snapshot");
+      await learn(snapshot?.items ?? [], loadStrategy().config).catch((e: Error) => (learned = e.message));
+    }
+    return NextResponse.json({ ok: true, ...result, learned });
   } catch (e) {
     await warn(origin, (e as Error).message);
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });

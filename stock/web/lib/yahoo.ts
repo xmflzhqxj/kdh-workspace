@@ -52,3 +52,35 @@ export async function fetchProfile(ticker: string): Promise<Profile> {
     debt: num(f?.debtToEquity),
   };
 }
+
+export interface Earning {
+  at: string; // 발표 시각 (ISO)
+  estimate: number | null; // 증권사 예상 주당이익
+  actual: number;
+}
+
+/** 지난 실적발표 목록. Yahoo 의 이 목록은 2025년 중반까지만 있어, 그 뒤는 일정에서 지켜본 날짜로 잇는다 */
+export async function fetchEarnings(ticker: string): Promise<Earning[]> {
+  session ??= open();
+  const { cookie, crumb } = await session.catch((e) => {
+    session = null;
+    throw e;
+  });
+  const res = await fetch(`https://query1.finance.yahoo.com/v1/finance/visualization?lang=en-US&region=US&crumb=${encodeURIComponent(crumb)}`, {
+    method: "POST",
+    headers: { ...UA, cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ offset: 0, size: 100, sortField: "startdatetime", sortType: "DESC", entityIdType: "earnings", includeFields: ["startdatetime", "epsestimate", "epsactual", "eventtype"], query: { operator: "eq", operands: ["ticker", ticker] } }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (res.status === 401) session = null;
+  if (!res.ok) throw new Error(`실적 기록 조회 실패 (${ticker}, ${res.status})`);
+  const doc = (await res.json())?.finance?.result?.[0]?.documents?.[0];
+  const col = (name: string) => doc.columns.findIndex((c: { id: string }) => c.id === name);
+  if (!doc?.columns) return [];
+  const [at, estimate, actual, type] = ["startdatetime", "epsestimate", "epsactual", "eventtype"].map(col);
+  // eventtype 1 은 설명회, 11 은 주주총회. 실제 이익이 적힌 발표만 남긴다
+  return (doc.rows as (string | number | null)[][])
+    .filter((r) => r[actual] != null && r[type] !== "1" && r[type] !== "11")
+    .map((r) => ({ at: String(r[at]), estimate: r[estimate] as number | null, actual: r[actual] as number }));
+}

@@ -110,6 +110,14 @@ export function brief(i: Item, owned: boolean) {
     실적발표: i.schedule ? `${i.schedule.date}${i.schedule.estimate ? "(예정)" : ""}, 증권사 이익 예상 ${i.schedule.growth == null ? "없음" : `전년 같은 분기 대비 ${signed(i.schedule.growth * 100)}`}` : undefined,
     근거: i.factors?.filter((f) => f.side !== "check").map((f) => f.text),
     주의: i.cautions.filter((c) => !c.startsWith("자산의")), // 비중은 KB 잔고에서 나온 값
+    과거기록예측: i.forecast
+      ? {
+          계산단계: `${i.forecast.phase} ${i.forecast.age}주째`,
+          남은주: i.forecast.left ? `비슷한 때 가운데 ${i.forecast.left.mid}주(${i.forecast.left.q1}~${i.forecast.left.q3}주)` : undefined,
+          뒤: i.forecast.odds.map((o) => `${o.h}주 뒤 올랐던 비율 ${Math.round(o.up * 100)}%`),
+          주의: "과거 비율일 뿐이며 타이밍을 바꾸지 않는다",
+        }
+      : undefined,
     상승하락장: i.trend ? `${i.trend.dir === "down" ? "하락장" : "상승장"} ${i.trend.verdict}` : undefined,
   };
 }

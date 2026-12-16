@@ -3,7 +3,7 @@ import { kstDay } from "./insight";
 import { fetchProfile, type Profile } from "./yahoo";
 
 /** 종목마다 하루 한 번 읽어 둔다. last: 이미 지난 실적발표일 */
-export type Entry = Profile & { at: string; last: string | null };
+export type Entry = Profile & { at: string; last: string | null; past?: string[] }; // past: 지켜본 실적발표일(지우지 않고 쌓는다)
 
 const BUDGET = 20; // 한 번의 분석에서 새로 읽는 수 (서버 제한 60초)
 
@@ -26,7 +26,8 @@ export async function readCalendar(symbols: { symbol: string; market: string }[]
         const p = await fetchProfile(ticker).catch(() => null);
         const passed = [old?.last, old?.next, p?.next, p?.call].filter((d): d is string => !!d && d < today).sort();
         const base = p ?? old ?? { next: null, estimate: false, call: null, growth: null, margin: null, revenue: null, cashflow: null, debt: null };
-        saved[s.symbol] = { ...base, next: base.next && base.next >= today ? base.next : null, last: passed.pop() ?? null, at: new Date().toISOString() };
+        const past = [...new Set([...(old?.past ?? []), ...[old?.call, p?.call].filter((d): d is string => !!d && d < today)])].sort();
+        saved[s.symbol] = { ...base, past, next: base.next && base.next >= today ? base.next : null, last: passed.pop() ?? null, at: new Date().toISOString() };
       }),
     );
   }

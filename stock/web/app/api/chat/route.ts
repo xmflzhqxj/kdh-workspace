@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { asksHolding, brief, chatGuide, holdingAnswer, holdingOf, keywords, market, mentioned, plain, prompt, roster, type Turn } from "@/lib/chat";
 import { db } from "@/lib/db";
+import type { Learned } from "@/lib/learn";
 import { kstDay } from "@/lib/insight";
 import { fetchSeries } from "@/lib/market";
 import { fetchNews } from "@/lib/news";
@@ -23,6 +24,8 @@ export async function POST(req: Request) {
   try {
     const [snapshot, live, saved] = await Promise.all([db.get<Snapshot>("snapshot"), db.get<{ positions: Position[]; at: string }>("live"), db.get<Position[]>("positions")]);
     const items = snapshot?.items ?? [];
+    const learned = await db.get<Learned>("learn");
+    for (const i of items) i.forecast = learned?.now[i.symbol];
     const positions = (live?.positions ?? saved ?? []).filter((p) => p.market !== "FUND");
     const owned = new Set(positions.filter((p) => p.qty > 0).map((p) => p.symbol));
     const known = [...items, ...positions.filter((p) => !items.some((i) => i.symbol === p.symbol)).map((p) => ({ symbol: p.symbol, name: p.name, kind: "stock" as const }))];

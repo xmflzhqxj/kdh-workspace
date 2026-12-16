@@ -9,10 +9,12 @@ import History from "./History";
 import WeekCompare from "./WeekCompare";
 import { daysUntil, md } from "@/lib/insight";
 import type { Factor } from "@/lib/types";
+import { PHASES, type Forecast } from "@/lib/forecast";
+import { DAYS, type Groups } from "@/lib/reaction";
 
 /** 화면의 한 줄: 방금 읽은 잔고 + 마지막 분석 결과 */
 export type View = Position &
-  Partial<Pick<Item, "signal" | "call" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error" | "schedule" | "factors">> & { kind: Item["kind"]; rank?: number; group?: string };
+  Partial<Pick<Item, "signal" | "call" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error" | "schedule" | "factors" | "forecast" | "reaction">> & { kind: Item["kind"]; rank?: number; group?: string };
 
 export const action = (v: View) => (v.signal ? shown(v.call?.action ?? v.signal.action, v.qty > 0) : null);
 /** 팔 것, 살 것, 나머지 순 */
@@ -119,6 +121,50 @@ function HolderTable({ h }: { h: Holders }) {
         {trend ? `개인이 ${h.person > 0 ? "사서" : "팔아서"} 소유자가 ${trend === "늘어남" ? "늘어난" : "줄어든"} 것으로 봅니다(추정).` : "개인 매매가 작아 소유자 변화는 뚜렷하지 않습니다."}
  타이밍에는 반영하지 않습니다.
       </p>
+    </div>
+  );
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+/** 과거 기록으로 본 앞날 (STRATEGY.md 13장). 타이밍을 바꾸지 않는다 */
+function Ahead({ forecast, reaction }: { forecast?: Forecast; reaction?: Groups }) {
+  const earn = reaction?.all;
+  if (!forecast && !earn) return null;
+  return (
+    <div className="mt-2 border-t border-line pt-2 text-sm leading-6">
+      <h4 className="text-xs font-semibold text-muted">앞으로 (과거 기록으로 본 값)</h4>
+      {forecast && (
+        <>
+          <p>
+            계산 단계 <b>{forecast.phase}</b> {forecast.age}주째.
+            {forecast.left && ` 비슷한 때는 여기서 ${forecast.left.q1}~${forecast.left.q3}주 더 갔습니다(가운데 ${forecast.left.mid}주).`}
+          </p>
+          <table className="num mt-1 w-full text-right text-xs">
+            <thead className="text-muted">
+              <tr><th className="text-left font-medium">언제</th><th className="font-medium">많았던 단계</th><th className="font-medium">그다음</th><th className="font-medium">올랐던 비율</th></tr>
+            </thead>
+            <tbody>
+              {forecast.odds.map((o) => {
+                const [a, b] = o.probs.map((p, i) => [p, PHASES[i]] as const).sort((x, y) => y[0] - x[0]);
+                return (
+                  <tr key={o.h} className="border-t border-ink/10">
+                    <th className="py-1 text-left font-medium">{o.h}주 뒤</th>
+                    <td className="font-bold">{a[1]} {pct(a[0])}</td>
+                    <td className="text-muted">{b[1]} {pct(b[0])}</td>
+                    <td>{pct(o.up)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </>
+      )}
+      {earn && (
+        <p className="num mt-1 text-xs leading-5">
+          이 종목의 지난 실적발표 {earn.n}번, 시장보다 평균 {DAYS.map((d, i) => `${d === 1 ? "당일" : `${d}일`} ${signed(Math.round((earn.sum[i] / earn.n) * 10) / 10 + 0, 1)}`).join(" · ")}
+        </p>
+      )}
     </div>
   );
 }
@@ -257,6 +303,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
               </p>
             )}
             <Factors list={factors} act={act} growth={view.schedule?.growth} />
+            <Ahead forecast={view.forecast} reaction={view.reaction} />
             {s.month && <MonthTable month={s.month} />}
             {s.holders && <HolderTable h={s.holders} />}
             {s.ai && s.math && (

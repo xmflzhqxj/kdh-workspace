@@ -179,6 +179,8 @@ export interface Item extends Position {
   cautions: string[];
   schedule?: Schedule;
   factors?: Factor[];
+  forecast?: import("./forecast").Forecast; // 화면을 그릴 때 붙인다 (snapshot 에는 저장하지 않는다)
+  reaction?: import("./reaction").Groups;
   error?: string;
 }
 

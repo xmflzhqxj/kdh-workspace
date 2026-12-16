@@ -332,6 +332,8 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       newsFailed: i?.newsFailed,
       cautions: i?.cautions,
       schedule: i?.schedule,
+      forecast: i?.forecast,
+      reaction: i?.reaction,
       factors: i?.factors,
       error: i?.error,
     };
@@ -466,6 +468,10 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
         }}
       />
 
+      <Link href="/forecast" className="panel press mt-3 flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm">
+        <b>예측과 실제</b>
+        <span className="text-xs text-muted">얼마나 맞았는지 보기</span>
+      </Link>
       <Schedules views={[...owned, ...[...topList, ...watched].filter((v) => !mine.has(v.symbol) && watch.some((w) => w.symbol === v.symbol))]} onPick={jump} />
 
       <Tabs
