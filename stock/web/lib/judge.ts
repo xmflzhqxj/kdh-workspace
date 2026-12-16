@@ -108,9 +108,11 @@ export function apply(signal: Signal, ai: AiCall | undefined, c: Config): Signal
   let phase = mine?.phase ?? math;
   for (const floor of [math, mine?.before]) if (floor && floor[0] === phase[0] && floor > phase) phase = floor;
   if (phase === "B3" && math !== "B3") phase = "B2"; // 매수가 걸린 B3 는 보수적으로: AI 만으로는 올리지 않는다
-  // 방향이 바뀌면 1부터: 바뀐 주에는 AI 가 2·3 을 말해도 따르지 않고, AI 만 방향을 바꿔 보면 그 방향의 1 이다
-  if (signal.weeksIn === 1 && signal.prevPhase && signal.prevPhase[0] !== math[0]) phase = math;
-  else if (phase[0] !== math[0]) phase = `${phase[0]}1` as Phase;
+  // 방향은 수학 판정을 따른다. AI 도 같은 지표와 규칙으로 방향을 정하므로 다르면 잘못 읽은 것이다
+  if (phase[0] !== math[0]) phase = math;
+  // 한 칸씩: 수학이 이번 주에 바뀌었으면(방향 전환 포함) 그보다 앞서지 않고, 그 밖에도 한 칸까지만 앞선다
+  const cap = Number(math[1]) + (signal.weeksIn > 1 ? 1 : 0);
+  if (Number(phase[1]) > cap) phase = `${phase[0]}${cap}` as Phase;
   // 수학과 다른 A1 은 AI 가 2주 연속 A1 일 때만 매수로 본다
   const weeksIn = phase === math ? signal.weeksIn : mine?.before === phase ? c.a1Weeks : 1;
   return { ...signal, math, phase, ai: mine && { phase: mine.phase, reason: mine.reason, before: mine.before }, action: actionFor(phase, weeksIn, c) };

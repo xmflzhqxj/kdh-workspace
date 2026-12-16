@@ -25,7 +25,7 @@ function friday(week: string) {
 }
 
 /** 판정 규칙을 바꾸면 올린다. 그때 달라진 타이밍은 시장 알림이 아니라 정정 한 건으로 묶고, 예전 예측은 채점에서 뺀다 */
-export const RULE = 5;
+export const RULE = 6;
 
 /** 일봉(오래된 것부터)을 주 단위로 묶는다. */
 export function toWeeks(bars: Bar[]): WeekBar[] {
@@ -96,8 +96,8 @@ export function trace(weeks: WeekBar[], c: Config) {
     const usual = median(vol.slice(Math.max(0, k - 51), k + 1).filter((v) => v > 0)) || 1;
     const r = vol.slice(k - 3, k + 1).map((v) => v / usual);
     const now = avg(r) >= c.volBurst ? 3 : r.filter((x) => x >= c.volUp).length >= c.upWeeks ? 2 : 1;
-    // 방향이 바뀌면 거래량이 많아도 1(초입)부터 다시 센다: A3→B1, B3→A1. 같은 방향에서는 내려오지 않는다
-    stage = wasUp === null ? now : up !== wasUp ? 1 : stage > now ? stage : now;
+    // 지침의 순서: 방향이 바뀌면 거래량이 많아도 1(초입)부터, 같은 방향에서는 한 주에 한 칸씩 오르고 내려오지 않는다
+    stage = wasUp === null ? now : up !== wasUp ? 1 : now > stage ? ((stage + 1) as 2 | 3) : stage;
     out[k] = { up, stage, now, usual };
   }
   return out;
@@ -118,7 +118,7 @@ export function classify(weeks: WeekBar[], c: Config) {
     if (!step) return;
     const before = steps[k - 1];
     if (!before || step.up !== before.up || step.stage > before.stage) {
-      since = { week: weeks[k].w, vol: avg(vol.slice(k - 3, k + 1)) / step.usual, by: step.stage === 3 ? "level" : "weeks" };
+      since = { week: weeks[k].w, vol: avg(vol.slice(k - 3, k + 1)) / step.usual, by: step.now === 3 ? "level" : "weeks" };
     }
     const next = `${step.up ? "A" : "B"}${step.stage}` as Phase;
     if (next === phase && weeksIn) weeksIn++;
@@ -203,7 +203,7 @@ function phaseWhy(s: Signal, c: Config) {
   // 숫자는 내려오지 않으므로, 지금이 아니라 그 숫자가 된 주를 근거로 말한다
   const { by, vol, week } = s.since;
   const cause =
-    level === 3
+    by === "level"
       ? `${md(week)} 주까지 4주 평균 거래량이 평소의 ${vol.toFixed(1)}배로 폭발한`
       : by === "weeks"
         ? `${md(week)} 주까지 4주 중 ${c.upWeeks}주 이상 거래량이 평소의 ${c.volUp}배를 넘어 늘어난`
