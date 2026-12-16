@@ -5,6 +5,7 @@ import { daysLeft } from "@/lib/expiry";
 import { passkeys } from "@/lib/passkey";
 import type { Position, Snapshot, Watch } from "@/lib/types";
 import Dashboard from "./Dashboard";
+import SlidePage from "./SlidePage";
 
 export const dynamic = "force-dynamic";
 
@@ -29,5 +30,5 @@ export default async function Page() {
     i.agent = agents?.[i.symbol];
   }
   const account = { positions: (live?.positions ?? saved ?? []).filter((p) => p.market !== "FUND"), live: live?.at ?? null };
-  return <Dashboard account={account} snapshot={snapshot} watch={watch ?? []} top={top?.list ?? []} expiry={expiry} passkeyCount={keys.length} />;
+  return <SlidePage><Dashboard account={account} snapshot={snapshot} watch={watch ?? []} top={top?.list ?? []} expiry={expiry} passkeyCount={keys.length} /></SlidePage>;
 }

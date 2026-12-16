@@ -76,7 +76,7 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16">
       <header className="sticky top-0 z-10 -mx-4 flex items-center gap-1 bg-canvas px-2 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <Link href="/" prefetch aria-label="뒤로" className="press relative flex h-11 w-11 items-center justify-center rounded-full">
+        <Link href="/" prefetch transitionTypes={["nav-back"]} aria-label="뒤로" className="press relative flex h-11 w-11 items-center justify-center rounded-full">
           <BackIcon />
         </Link>
         <h1 className="text-xl font-bold">설정</h1>
@@ -87,7 +87,7 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
           <p role="status" className="flex items-center gap-2 rounded-xl bg-card px-4 py-3 text-sm font-medium shadow-card">{busy && <Spinner />}{message}</p>
         )}
 
-        <Link href="/forecast" className="panel press flex min-h-16 items-center justify-between gap-3 px-4 py-3">
+        <Link href="/forecast" transitionTypes={["nav-forward"]} className="panel press flex min-h-16 items-center justify-between gap-3 px-4 py-3">
           <span>
             <b className="block">예측과 실제</b>
             <span className="num block text-sm text-muted">{record}</span>

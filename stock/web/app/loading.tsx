@@ -1,7 +1,9 @@
+import SlidePage from "./SlidePage";
 /** 화면을 만드는 동안의 자리 표시. 진행률은 앱을 켤 때의 대기 화면(Splash)에만 둔다 */
 export default function Loading() {
   const bar = "rounded-full bg-line motion-safe:animate-pulse";
   return (
+    <SlidePage>
     <main className="mx-auto max-w-2xl px-4 pt-[max(1rem,env(safe-area-inset-top))]" aria-busy="true">
       <h1 className="flex min-h-11 items-center text-[2rem] font-bold tracking-tight">주식 알리미</h1>
       <div className={`${bar} mt-6 h-8 w-52`} />
@@ -14,5 +16,6 @@ export default function Loading() {
         ))}
       </div>
     </main>
+    </SlidePage>
   );
 }

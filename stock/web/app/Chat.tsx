@@ -273,7 +273,7 @@ export default function Chat({ example }: { example?: string }) {
         <div className={`flex h-full flex-col justify-end transition-colors duration-300 ${up ? "bg-black/30" : "bg-black/0"}`} onClick={(e) => e.target === e.currentTarget && close()}>
           <div
             ref={sheet}
-            className={`mx-auto flex h-[calc(100%-max(2.5rem,env(safe-area-inset-top)))] w-full max-w-2xl flex-col rounded-t-[1.75rem] bg-white shadow-float transition-[translate] duration-[420ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${up ? "translate-y-0" : "translate-y-full"}`}
+            className={`mx-auto flex h-[calc(100%-max(2.5rem,env(safe-area-inset-top)))] w-full max-w-2xl flex-col rounded-t-[1.75rem] bg-white shadow-float transition-[translate] ease-[cubic-bezier(0.32,0.72,0,1)] ${up ? "translate-y-0 duration-[420ms]" : "translate-y-full duration-[300ms]"}`}
           >
             <header className="touch-none border-b border-line px-4 pb-2 pt-2" onPointerDown={grab} onPointerMove={dragTo} onPointerUp={release} onPointerCancel={release}>
               <span aria-hidden="true" className="mx-auto block h-[5px] w-9 rounded-full bg-past" />

@@ -110,7 +110,7 @@ HIG: 인증 방법의 이름을 버튼에 적는다("Face ID로 로그인"). 기
 ## 12. 떠 있는 버튼과 아래에서 올라오는 시트 (`Chat.tsx`)
 
 - 52px 둥근 버튼, 엄지가 닿는 아래 옆. 넘기는 동안 흐려지고, 내용을 가리면 끌어서 옮긴다(자리 기억). 목록 아래에 버튼만큼 여백을 둔다.
-- 시트는 0.42초 `cubic-bezier(0.32,0.72,0,1)` 로 올라온다. 손잡이를 아래로 끌기·바깥 누르기·닫기 버튼·Esc 로 닫는다. `<dialog>` 를 써서 뒤 화면을 막는다.
+- 시트는 0.42초 `cubic-bezier(0.32,0.72,0,1)` 로 올라오고 0.3초에 올라온 길로 내려간다(2026-12-17, 두 앱 같음). 손잡이를 아래로 끌기·바깥 누르기·닫기 버튼·Esc 로 닫는다. `<dialog>` 를 써서 뒤 화면을 막는다.
 - 아이폰 키보드가 올라오면 `visualViewport` 높이에 맞춘다. 입력 글자는 16px 이상(확대 방지).
 - `prefers-reduced-motion` 이면 바로 뜬다(전역 CSS).
 
@@ -144,6 +144,9 @@ HIG: 인증 방법의 이름을 버튼에 적는다("Face ID로 로그인"). 기
 | 나눠 고르기 | 회색 줄 위에 흰 알약 (11장의 탭과 같다) |
 | 눌림 | 1장 그대로 + 0.97 로 줄어든다. 진한 바탕은 흰색 24% 로 덮는다 |
 | 당겨서 새로고침 | 36px 원. 56px 를 넘으면 검정 바탕 흰 아이콘 (4·13장) |
+| 화면 밀기 | 설정·지난 예측으로 갈 때 왼쪽, 뒤로 올 때 오른쪽. 0.32초 (15장) |
+| 접힘 펼침 | 0.22초 `cubic-bezier(0.23,1,0.32,1)`, 6px 아래에서 떠오름. 접을 때는 바로 |
+| 바텀 시트 | 열기 0.42초, 닫기 0.3초 (12장) |
 
 **HIG 근거**: 글 대신 알아보기 쉬운 심볼(`toolbars.md › Actions`). 버튼의 누르는 영역 44×44pt(`buttons.md › Best practices`). 시스템 글꼴(`typography.md › Using system fonts`). 같은 색을 다른 뜻에 쓰지 않는다(`color.md › Best practices`). 아이콘 뒤의 회색 원은 HIG 가 아니라 기존 주식 앱 모양을 따른 것이다(HIG 는 테두리 없는 심볼을 권한다).
 
@@ -157,9 +160,9 @@ HIG: 인증 방법의 이름을 버튼에 적는다("Face ID로 로그인"). 기
 
 | 효과 (검색어) | 이런 때 쓴다 | 우리 앱 | 만드는 법 |
 |---|---|---|---|
-| 푸시 (push transition) | 한 단계 깊이 들어갈 때. 뒤로 가면 반대 방향 | 설정(`/settings`), 지난 예측(`/forecast`). 아직 전환 없음 | View Transitions, 0.3초 안팎 |
+| 푸시 (push transition) | 한 단계 깊이 들어갈 때. 뒤로 가면 반대 방향 | 설정(`/settings`), 주식의 지난 예측(`/forecast`). 2026-12-17 적용 | `SlidePage` + View Transitions, 0.32초 |
 | 슬라이드 (slide transition) | 같은 층의 화면을 옆으로 넘길 때 | 주식 탭 | 6장의 Embla 그대로 |
-| 바텀 시트 (bottom sheet animation) | 잠깐 띄웠다 닫을 때. 뒤 화면은 그대로 | 주식 상담, 가계부 시트 | 주식 0.42초(12장), 가계부 `animate-sheet-up` 0.36초(아직 다름). 가계부 결제 확인 시트는 `animate-fade-in-up` |
+| 바텀 시트 (bottom sheet animation) | 잠깐 띄웠다 닫을 때. 뒤 화면은 그대로 | 주식 상담, 가계부 시트 | 열기 0.42초·닫기 0.3초로 같음(12장). 가계부 결제 확인 화면만 `animate-fade-in-up` |
 | 페이드 · 디졸브 (fade / cross dissolve transition) | 같은 자리의 내용이 바뀔 때, 작은 안내가 나타날 때 | 가계부 `animate-fade-in-up`(새 버전 글자 등) | CSS `opacity`, 0.2초 안팎 |
 | 공유 요소 (shared element transition) | 누른 사진·카드가 그대로 커져 다음 화면이 될 때 | 지금은 맞는 화면이 없다. 사진 보기나 카드에서 상세 화면으로 넘어가는 곳이 생기면 쓴다 | `<ViewTransition name="...">` 를 양쪽에 같은 이름으로 |
 | 줌 (zoom transition) | 사진·지도를 크게 볼 때 | 지금은 없음 | 생기면 공유 요소로 |
@@ -175,10 +178,11 @@ HIG: 인증 방법의 이름을 버튼에 적는다("Face ID로 로그인"). 기
 
 - **따로 설치할 것 없음.** React 19.3 의 `<ViewTransition>` 과 브라우저의 View Transitions API 를 쓴다. Next.js 가이드는 App Router 에서 설정 없이 동작한다고 적는다([View transitions](https://nextjs.org/docs/app/guides/view-transitions), 2026-11-16 판). `next.config` 참고 문서는 아직 `experimental.viewTransition` 을 실험 기능으로 적고 있으므로, 처음 넣을 때 빌드해서 확인한다.
 - iOS Safari 18.0 부터 기본 전환이 된다([Can I use](https://caniuse.com/view-transitions)). 앞으로·뒤로를 나누는 데 쓰는 전환 종류와 `view-transition-class` 는 18.2 부터다([Can I use](https://caniuse.com/mdn-css_properties_view-transition-class)). 낮은 버전에서 방향이나 효과가 빠져도 화면 이동은 되어야 한다.
-- 앞으로·뒤로는 `<Link transitionTypes={['nav-forward']}>` / `['nav-back']` 로 나눈다. 브라우저의 뒤로 가기(가장자리 밀기 포함)에는 이 효과가 걸리지 않는다.
+- 앞으로·뒤로는 `<Link transitionTypes={['nav-forward']}>` / `['nav-back']` (가계부는 `router.push` 의 `transitionTypes`)로 나눈다. 화면은 `page.tsx` 와 `loading.tsx` 에서 `SlidePage` 로 감싼다.
+- **CSS 함정**: 이름 없는 `animation: 0.32s ease both` 줄임꼴은 빌드 압축에서 `animation: none` 이 된다. `animation-duration` 처럼 낱개 속성으로 쓴다. 브라우저의 뒤로 가기(가장자리 밀기 포함)에는 이 효과가 걸리지 않는다.
 - 전환이 걸려도 2장의 도는 아이콘, 3·9장의 "값을 먼저 그린다"는 그대로다. 효과 때문에 내용을 늦게 보이지 않는다.
 - `prefers-reduced-motion` 이면 바로 바꾼다(6·12장과 같다). `::view-transition-*` 의 애니메이션도 따로 꺼야 한다. HIG 가 드는 다른 방법은 이동하는 전환을 페이드로 바꾸는 것이다(`accessibility.md › Cognitive`).
-- 한쪽 앱에 푸시를 넣으면 다른 앱에도 넣는다(14장).
+- 새 한 단계 화면을 만들면 `SlidePage` 로 감싸고 링크에 종류를 붙인다. 두 앱의 CSS 값은 같게 둔다(14장).
 
 ## 부록. UI 이름 사전 (2026-12-17 사용자 요청)
 
@@ -436,7 +440,7 @@ HIG: 흔한 모양(막대·선)을 먼저, 한 차트에 담는 것은 적게(`c
 
 | 이름 (영문) | 언제 쓰나 | 우리 앱 |
 |---|---|---|
-| 푸시 (Push) | 한 단계 깊이 | 15장 |
+| 푸시 (Push) | 한 단계 깊이 | 씀: 15장 |
 | 모달 등장 (Modal present) | 하던 일 위에 잠깐 | 씀: 시트 |
 | 페이드 스루 (Fade through) | 관계없는 화면 교체(사라진 뒤 나타남) | 안 씀 |
 | 카드 확장 (Card expand) | 카드가 상세 화면이 됨 | 지금은 맞는 화면 없음 |

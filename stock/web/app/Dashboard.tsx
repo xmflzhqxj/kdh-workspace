@@ -418,7 +418,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Link href="/settings" prefetch aria-label="설정" className={`press ${iconButton}`}>
+          <Link href="/settings" prefetch transitionTypes={["nav-forward"]} aria-label="설정" className={`press ${iconButton}`}>
             <GearIcon />
           </Link>
           <button type="button" aria-label="새로고침" onClick={refresh} disabled={refreshing} className={iconButton}>

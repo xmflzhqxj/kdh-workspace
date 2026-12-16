@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { db } from "@/lib/db";
 import { mine as myStocks } from "@/lib/mine";
+import SlidePage from "../SlidePage";
 import Compare from "./Compare";
 import { md } from "@/lib/insight";
 import { SCORE_WEEKS, type Agents, type Learned } from "@/lib/learn";
@@ -91,9 +92,10 @@ export default async function ForecastPage() {
   const firstGrade = first ? new Date(Date.UTC(Number(first.slice(0, 4)), Number(first.slice(4, 6)) - 1, Number(first.slice(6, 8)) + 35)).toISOString().slice(0, 10) : null;
 
   return (
+    <SlidePage>
     <main className="mx-auto max-w-2xl px-4 pb-10 pt-[max(1rem,env(safe-area-inset-top))]">
       <div className="flex items-center gap-2">
-        <Link href="/settings" aria-label="설정으로" className="press grid size-11 place-items-center rounded-full bg-card"><ChevronLeft /></Link>
+        <Link href="/settings" transitionTypes={["nav-back"]} aria-label="설정으로" className="press grid size-11 place-items-center rounded-full bg-card"><ChevronLeft /></Link>
         <h1 className="text-2xl font-extrabold">예측과 실제</h1>
       </div>
       <Compare stocks={stocks} />
@@ -216,5 +218,6 @@ export default async function ForecastPage() {
         {learned && ` 마지막 계산 ${new Date(learned.at).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })}`}
       </p>
     </main>
+    </SlidePage>
   );
 }

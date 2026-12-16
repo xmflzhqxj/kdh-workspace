@@ -70,3 +70,26 @@
 @keyframes splash-gone { to { visibility: hidden; } }
 @utility splash { animation: splash-gone 0s linear 90s forwards; }
 html:has([data-splash]:not(.opacity-0)) { overflow: hidden; }
+
+/* 화면 밀기 (UI_UX.md 15): 두 화면이 나란히 움직여 겹치지 않는다. 가계부와 주식 알리미가 같은 값 */
+@keyframes to-left { to { translate: -100vw 0; } }
+@keyframes to-right { to { translate: 100vw 0; } }
+@keyframes from-left { from { translate: -100vw 0; } }
+@keyframes from-right { from { translate: 100vw 0; } }
+::view-transition { pointer-events: none; }
+::view-transition-old(.nav-forward), ::view-transition-new(.nav-forward),
+::view-transition-old(.nav-back), ::view-transition-new(.nav-back) { animation-duration: 0.32s; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); animation-fill-mode: both; mix-blend-mode: normal; }
+::view-transition-old(.nav-forward) { animation-name: to-left; }
+::view-transition-new(.nav-forward) { animation-name: from-right; }
+::view-transition-old(.nav-back) { animation-name: to-right; }
+::view-transition-new(.nav-back) { animation-name: from-left; }
+
+/* 접힘 줄을 펼치면 내용이 살짝 떠오른다 (UI_UX.md 14) */
+@keyframes unfold { from { opacity: 0; translate: 0 6px; } }
+@keyframes unfold-fade { from { opacity: 0; } }
+details[open] > :not(summary) { animation: unfold 0.22s cubic-bezier(0.23, 1, 0.32, 1) backwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  details[open] > :not(summary) { animation-name: unfold-fade; }
+}
