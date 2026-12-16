@@ -4,7 +4,7 @@ import { useState } from "react";
 import { stayed } from "@/lib/brief";
 import { shown } from "@/lib/engine";
 import type { Item, Month, News, Position, Holders, Signal } from "@/lib/types";
-import { money, monthDay, Outlook, PhaseBar, send, signed, Timing, tone, when, won } from "./shared";
+import { money, monthDay, Outlook, PhaseBar, send, signed, Timing, tone, when, won, Bones } from "./shared";
 import History from "./History";
 import WeekCompare from "./WeekCompare";
 import { daysUntil, md } from "@/lib/insight";
@@ -478,7 +478,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
         <div>
           <h3 className="text-sm font-bold">최근 뉴스</h3>
           {view.newsFailed && <p className="text-xs text-up">이번에는 뉴스를 못 불러와 직전 내용을 보여줍니다.</p>}
-          {news ? <NewsList news={news.slice(0, 3)} growth={view.schedule?.growth} /> : <p role="status" className="py-2 text-sm text-muted">{lazy?.error ?? "뉴스를 불러오는 중"}</p>}
+          {news ? <NewsList news={news.slice(0, 3)} growth={view.schedule?.growth} /> : lazy?.error ? <p role="status" className="py-2 text-sm text-muted">{lazy.error}</p> : <Bones label="뉴스를 불러오는 중" />}
         </div>
         {onRemove && <button type="button" className="btn text-down" onClick={onRemove}>관심 종목에서 빼기</button>}
       </div>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Era, Story } from "@/lib/story";
-import { send, signed, tone } from "./shared";
+import { Bones, send, signed, tone } from "./shared";
 
 const ym = (w: string) => `${w.slice(2, 4)}.${w.slice(4, 6)}`;
 const span = (weeks: number) => (weeks >= 104 ? `${(weeks / 52).toFixed(1)}년` : weeks >= 13 ? `${Math.round(weeks / 4.35)}개월` : `${weeks}주`);
@@ -126,7 +126,16 @@ export default function History({ symbol }: { symbol: string }) {
     >
       <summary className="min-h-11 rounded-xl px-3.5 py-3 text-sm font-semibold">+ 상장 이후 변천사</summary>
       <div className="px-3.5 pb-3.5">
-        {state?.data ? <Body data={state.data} /> : <p role="status" className="text-sm text-muted">{state?.error ?? "과거 주가를 읽는 중"}</p>}
+        {state?.data ? (
+          <Body data={state.data} />
+        ) : state?.error ? (
+          <p role="status" className="text-sm text-muted">{state.error}</p>
+        ) : (
+          <>
+            <div aria-hidden="true" className="h-32 rounded-lg bg-line motion-safe:animate-pulse" />
+            <Bones label="과거 주가를 읽는 중" />
+          </>
+        )}
       </div>
     </details>
   );

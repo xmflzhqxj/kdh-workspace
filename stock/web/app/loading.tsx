@@ -5,7 +5,10 @@ export default function Loading() {
   return (
     <SlidePage>
     <main className="mx-auto max-w-2xl px-4 pt-[max(1rem,env(safe-area-inset-top))]" aria-busy="true">
-      <h1 className="flex min-h-11 items-center text-[2rem] font-bold tracking-tight">주식 알리미</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="flex min-h-11 items-center text-[2rem] font-bold tracking-tight">주식 알리미</h1>
+        <div aria-hidden="true" className="flex gap-2"><span className="h-11 w-11 rounded-full bg-card" /><span className="h-11 w-11 rounded-full bg-card" /></div>
+      </div>
       <div className={`${bar} mt-6 h-8 w-52`} />
       <div className="panel mt-6 space-y-5 p-4">
         {["w-2/3", "w-1/2", "w-3/5", "w-2/5"].map((w) => (

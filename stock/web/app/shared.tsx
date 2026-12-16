@@ -29,6 +29,15 @@ export function Outlook({ growth, detail, side }: { growth: number | null | unde
   );
 }
 
+/** 내용이 올 자리를 미리 잡는 회색 줄 (UI_UX.md 16) */
+export function Bones({ label, widths = ["w-full", "w-5/6", "w-2/3"] }: { label: string; widths?: string[] }) {
+  return (
+    <div role="status" aria-label={label} className="space-y-2.5 py-2">
+      {widths.map((w, i) => <div key={i} className={`h-3.5 rounded-full bg-line motion-safe:animate-pulse ${w}`} />)}
+    </div>
+  );
+}
+
 export async function send(url: string, body?: unknown, method = "POST") {
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const json = await res.json().catch(() => ({}));

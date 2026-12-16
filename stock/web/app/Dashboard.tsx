@@ -200,6 +200,21 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
   const router = useRouter();
   const task = useTask();
   const [tab, setTab] = useState(0);
+  // 지운 것은 서버 답을 기다리지 않고 바로 감춘다. 실패하면 다시 보인다 (UI_UX.md 16)
+  const [gone, setGone] = useState<string[]>([]);
+  const hideWhile = async (key: string, work: () => Promise<unknown>) => {
+    setGone((g) => [...g, key]);
+    try {
+      await work();
+    } catch (e) {
+      setGone((g) => g.filter((x) => x !== key));
+      throw e;
+    }
+  };
+  // 서버 목록에서 빠진 관심 종목은 표시를 지운다. 다시 담았을 때 숨어 있으면 안 된다
+  useEffect(() => {
+    setGone((g) => g.filter((k) => !k.startsWith("watch:") || watch.some((w) => `watch:${w.symbol}` === k)));
+  }, [watch]);
   const [group, setGroup] = useState("");
   const reload = useCallback(() => router.refresh(), [router]);
 
@@ -354,7 +369,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     const held = owned.find((o) => o.symbol === w.symbol);
     return held ? { ...held, rank: i + 1 } : unowned(w, { rank: i + 1 });
   });
-  const rest = watch.filter((w) => !mine.has(w.symbol) && !topSymbols.has(w.symbol) && !topSymbols.has(TWINS[w.symbol])).map((w) => unowned(w, { group: w.group }));
+  const rest = watch.filter((w) => !gone.includes(`watch:${w.symbol}`) && !mine.has(w.symbol) && !topSymbols.has(w.symbol) && !topSymbols.has(TWINS[w.symbol])).map((w) => unowned(w, { group: w.group }));
   const watched = [...rest].sort((a, b) => order(a) - order(b));
   const groups = [...new Set(watch.map((w) => w.group ?? "기타"))].filter((g) => watched.some((v) => (v.group ?? "기타") === g));
   const current = groups.includes(group) ? group : groups[0];
@@ -388,7 +403,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
   const cost = owned.reduce((s, v) => s + v.costKrw, 0);
   const remove = (v: View) => {
     if (confirm(`${v.name}을(를) 관심 종목에서 뺄까요?`)) task.run(async () => {
-      await send(`/api/watch?symbol=${encodeURIComponent(v.symbol)}`, undefined, "DELETE");
+      await hideWhile(`watch:${v.symbol}`, () => send(`/api/watch?symbol=${encodeURIComponent(v.symbol)}`, undefined, "DELETE"));
       reload();
     });
   };
@@ -465,10 +480,10 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       )}
 
       <WorldIssues
-        events={snapshot?.events ?? []}
+        events={(snapshot?.events ?? []).filter((e) => !gone.includes(eventKey(e)))}
         onRemove={(key, text) => {
           if (confirm(`잘못 읽었거나 이미 끝난 일이면 지웁니다.\n${text}`)) task.run(async () => {
-            await send("/api/events", { key });
+            await hideWhile(key, () => send("/api/events", { key }));
             refresh(); // 타이밍에서도 빼도록 다시 분석한다
           });
         }}

@@ -2,7 +2,7 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Usage } from "@/lib/ai";
 import type { Alert, Snapshot, Trade } from "@/lib/types";
 import { ChevronLeft, Spinner } from "../icons";
@@ -72,6 +72,13 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
   const task = useTask();
   const push = usePush();
   const { busy, run, message } = task;
+  // 누른 버튼 안에서 바로 돌게 한다 (UI_UX.md 2·16). 위의 안내는 화면 밖일 수 있다
+  const [pressed, setPressed] = useState("");
+  const act = (id: string, job: () => Promise<string | void>) => {
+    setPressed(id);
+    run(job);
+  };
+  const spin = (id: string) => busy && pressed === id && <Spinner />;
 
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16">
@@ -96,23 +103,23 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
         </Link>
 
         <Card title="로그인과 알림" desc="알림은 평일에만, 장이 닫히기 1시간 전에 옵니다. 국내장 오후 2:30, 미국장 새벽 5:00(서머타임에는 4:00). 로그인은 1년에 한 번입니다.">
-          <button className={`${wide} !bg-primary text-white`} disabled={busy} onClick={() => run(async () => { const r = await registerFace(); router.refresh(); return r; })}>
-            Face ID 등록{passkeyCount ? ` (${passkeyCount}개 됨)` : ""}
+          <button className={`${wide} !bg-primary text-white`} disabled={busy} onClick={() => act("face", async () => { const r = await registerFace(); router.refresh(); return r; })}>
+            {spin("face")}Face ID 등록{passkeyCount ? ` (${passkeyCount}개 됨)` : ""}
           </button>
           {push ? (
             <p role="status" className="text-sm font-semibold">이 기기의 알림이 켜져 있습니다</p>
           ) : (
-            <button className={wide} disabled={busy || push === null} onClick={() => run(subscribePush)}>이 기기에서 알림 받기</button>
+            <button className={wide} disabled={busy || push === null} onClick={() => act("push", subscribePush)}>{spin("push")}이 기기에서 알림 받기</button>
           )}
           <button
             className={wide}
             disabled={busy}
-            onClick={() => run(async () => {
+            onClick={() => act("test", async () => {
               const r = await send("/api/push/test");
               return r.devices ? `${r.sent}대의 기기로 보냈습니다.` : "알림을 받는 기기가 없습니다. 먼저 '알림 받기'를 눌러 주세요.";
             })}
           >
-            테스트 알림
+            {spin("test")}테스트 알림
           </button>
           <dl className="num space-y-2 pt-1 text-sm">
             {pushes.map((p) => (
@@ -198,7 +205,7 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
             onSubmit={(e) => {
               e.preventDefault();
               const form = e.currentTarget;
-              run(async () => {
+              act("password", async () => {
                 await send("/api/password", Object.fromEntries(new FormData(form)));
                 form.reset();
                 router.refresh();
@@ -209,7 +216,7 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
             <input type="text" name="username" autoComplete="username" value="주식 알리미" readOnly hidden />
             <label className="text-xs text-muted">지금 비밀번호<input name="current" type="password" autoComplete="current-password" className="field mt-1" required /></label>
             <label className="text-xs text-muted">새 비밀번호 (6자 이상)<input name="next" type="password" autoComplete="new-password" minLength={6} className="field mt-1" required /></label>
-            <button className={wide} disabled={busy}>비밀번호 바꾸기</button>
+            <button className={wide} disabled={busy}>{spin("password")}비밀번호 바꾸기</button>
           </form>
         </Fold>
 
@@ -221,7 +228,7 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
               onSubmit={(e) => {
                 e.preventDefault();
                 const date = new FormData(e.currentTarget).get("date");
-                run(async () => {
+                act("expiry", async () => {
                   await send("/api/expiry", { date });
                   router.refresh();
                   return "만료일을 저장했습니다.";
@@ -229,7 +236,7 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
               }}
             >
               <label className="text-xs text-muted">새 만료일<input name="date" type="date" className="field mt-1" defaultValue={expiry.date} required /></label>
-              <button className="btn" disabled={busy}>만료일 저장</button>
+              <button className="btn flex items-center gap-2" disabled={busy}>{spin("expiry")}만료일 저장</button>
             </form>
           </Card>
         )}
