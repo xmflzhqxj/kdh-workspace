@@ -174,12 +174,13 @@ export default async function ForecastPage() {
         <Moves groups={fed} names={[["cut", "금리 인하"], ["hike", "금리 인상"]]} />
       </Card>
 
-      <Card title="일정이 뜬 뒤의 기록" desc="지금부터 쌓습니다. 실적발표·금리 결정이 뉴스에 처음 뜬 날부터 전날까지(전), 그날(당일), 5·20거래일 뒤를 시장보다 얼마나 움직였는지로 적습니다.">
+      <Card title="일정이 뜬 뒤의 기록" desc="지금부터 쌓습니다. 실적발표·금리 결정·전쟁·정책 뉴스가 처음 뜬 날(첫 뉴스), 그날부터 일정 전날까지(전), 그날(당일), 5·20거래일 뒤를 시장보다 얼마나 움직였는지로 적습니다.">
         {tracked.length ? (
           <Table
-            head={["종목·일정", "전", "당일", "5일", "20일"]}
+            head={["종목·일정", "첫 뉴스", "전", "당일", "5일", "20일"]}
             rows={tracked.slice(0, 60).map((e) => [
               <span key="n">{e.name}<span className="block font-normal text-muted">{md(e.date!)} {e.kind === "earnings" ? `실적 ${e.label}` : e.label}{e.result && ` · ${e.result}`}</span></span>,
+              move(e.n1),
               move(e.before),
               move(e.day),
               move(e.d5),

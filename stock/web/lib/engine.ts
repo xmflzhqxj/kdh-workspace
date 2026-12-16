@@ -68,6 +68,7 @@ export interface Step {
   stage: 1 | 2 | 3; // 단계 숫자 (방향이 바뀌면 1부터, 한 방향 안에서는 내려오지 않는다)
   now: 1 | 2 | 3; // 그 주의 최근 4주 거래량만 본 숫자
   usual: number; // 평소 = 최근 1년 주간 거래량의 중앙값
+  side: number; // 평균선 위(+)·아래(-)에 연속으로 있은 주
 }
 
 /**
@@ -98,7 +99,7 @@ export function trace(weeks: WeekBar[], c: Config) {
     const now = avg(r) >= c.volBurst ? 3 : r.filter((x) => x >= c.volUp).length >= c.upWeeks ? 2 : 1;
     // 지침의 순서: 방향이 바뀌면 거래량이 많아도 1(초입)부터, 같은 방향에서는 한 주에 한 칸씩 오르고 내려오지 않는다
     stage = wasUp === null ? now : up !== wasUp ? 1 : now > stage ? ((stage + 1) as 2 | 3) : stage;
-    out[k] = { up, stage, now, usual };
+    out[k] = { up, stage, now, usual, side: side * run };
   }
   return out;
 }
@@ -129,7 +130,7 @@ export function classify(weeks: WeekBar[], c: Config) {
     }
   });
 
-  const { up, usual, now: stageNow } = steps[weeks.length - 1]!;
+  const { up, usual, now: stageNow, stage, side } = steps[weeks.length - 1]!;
   const k = weeks.length - 1;
   const recent: WeekSummary[] = weeks.slice(k - 3).map((w, i) => ({ w: w.w, change: pct(close[k - 4 + i], w.c), up: w.u, down: w.d, vol: w.v / usual }));
   const flow: Signal["flow"] = up ? "up" : "down"; // 방향 자체가 4주 이상 확인된 상승장·하락장이다
@@ -143,7 +144,18 @@ export function classify(weeks: WeekBar[], c: Config) {
     prevChange: pct(close[k - 8], close[k - 4]),
     vol: mean(k - 3) / (mean(k - 7) || 1),
   };
-  return { phase, prevPhase, weeksIn, week: weeks[k].w, weeks: recent, flow, stageNow, since, month, action: actionFor(phase, weeksIn, c) };
+  const last4 = vol.slice(k - 3, k + 1).map((v) => v / usual);
+  const gauge = {
+    up,
+    stage,
+    now: stageNow,
+    side,
+    gap: pct(avg(close.slice(Math.max(0, k - c.trendWeeks + 1), k + 1)), close[k]),
+    vol: avg(last4),
+    busy: last4.filter((x) => x >= c.volUp).length,
+    need: { weeks: c.confirmWeeks, vol: c.volBurst, busy: c.upWeeks },
+  };
+  return { gauge, phase, prevPhase, weeksIn, week: weeks[k].w, weeks: recent, flow, stageNow, since, month, action: actionFor(phase, weeksIn, c) };
 }
 
 /** [LAW] 최근 10일 거래량 중 오른 날의 비중 */

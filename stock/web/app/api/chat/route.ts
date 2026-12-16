@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { asksHolding, brief, chatGuide, holdingAnswer, holdingOf, keywords, market, mentioned, plain, prompt, roster, type Turn } from "@/lib/chat";
 import { db } from "@/lib/db";
+import type { Reaction } from "@/lib/reaction";
 import type { Agents, Learned } from "@/lib/learn";
 import { kstDay } from "@/lib/insight";
 import { fetchSeries } from "@/lib/market";
@@ -26,7 +27,9 @@ export async function POST(req: Request) {
     const items = snapshot?.items ?? [];
     const learned = await db.get<Learned>("learn");
     const agents = await db.get<Agents>("agents");
+    const react = await db.get<Record<string, Reaction>>("react");
     for (const i of items) {
+      i.reaction = react?.[i.symbol];
       i.forecast = learned?.now[i.symbol];
       i.agent = agents?.[i.symbol];
     }

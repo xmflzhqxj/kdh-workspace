@@ -97,6 +97,18 @@ export interface Month {
   vol: number; // 하루 평균 거래량: 최근 한 달 ÷ 전 달
 }
 
+/** 단계를 정하는 숫자들이 기준선까지 얼마나 왔나 */
+export interface Gauge {
+  up: boolean;
+  stage: 1 | 2 | 3;
+  now: 1 | 2 | 3; // 최근 4주 거래량만 본 숫자
+  side: number; // 주말 종가가 20주 평균 위(+)·아래(-)에 연속으로 있은 주
+  gap: number; // 20주 평균과의 차이 %
+  vol: number; // 4주 평균 거래량 / 평소
+  busy: number; // 최근 4주 중 거래량이 늘어난 주
+  need: { weeks: number; vol: number; busy: number };
+}
+
 export interface Signal {
   phase: Phase;
   action: Action;
@@ -117,6 +129,7 @@ export interface Signal {
   flow: "up" | "down" | null; // 4주 중 3주 이상 같은 방향
   month?: Month;
   math?: Phase; // 수학 계산 단계 (AI 판단을 적용해도 남긴다)
+  gauge?: Gauge;
   ai?: { before?: Phase; phase: Phase; reason: string };
   holders?: Holders;
 }
@@ -180,7 +193,7 @@ export interface Item extends Position {
   schedule?: Schedule;
   factors?: Factor[];
   forecast?: import("./forecast").Forecast; // 화면을 그릴 때 붙인다 (snapshot 에는 저장하지 않는다)
-  reaction?: import("./reaction").Groups;
+  reaction?: import("./reaction").Reaction;
   agent?: import("./learn").Agent;
   error?: string;
 }

@@ -25,7 +25,7 @@ export default async function Page() {
   // 예측과 과거 반응은 종목에 붙여 보낸다
   for (const i of snapshot?.items ?? []) {
     i.forecast = learned?.now[i.symbol];
-    i.reaction = react?.[i.symbol]?.earnings;
+    i.reaction = react?.[i.symbol];
     i.agent = agents?.[i.symbol];
   }
   const account = { positions: (live?.positions ?? saved ?? []).filter((p) => p.market !== "FUND"), live: live?.at ?? null };

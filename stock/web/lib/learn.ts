@@ -11,7 +11,7 @@ import { backtest, forecasts, grade, paper, series, type Forecast, type Live, ty
 import { kstDay, daysUntil } from "./insight";
 import { fetchSeries } from "./market";
 import { fedDates, indexOf, react, type Reaction } from "./reaction";
-import { addRates, measure, surprise, trackEarnings, trackRates, type RateEntry, type Tracked, type Watch as RateWatch } from "./track";
+import { addMajors, addRates, measure, surprise, trackEarnings, trackRates, type RateEntry, type Tracked, type Watch as RateWatch } from "./track";
 import type { Config } from "./strategy";
 import type { Item, MarketEvent, News, Phase, WeekBar } from "./types";
 import { isCompany, kindOf } from "./universe";
@@ -186,6 +186,8 @@ async function observe(items: Item[], macro: News[]) {
     const country = countryOf(i.name, i.market);
     trackEarnings(a.events, i, today);
     addRates(a.events, added, country);
+    addMajors(a.events, events, country, today);
+    a.events = a.events.filter((e) => !e.date || daysUntil(today, e.date) > -1100); // 3년까지만 둔다
     if (!a.open) continue;
     const reasons = [
       i.call?.rule.startsWith("X-") && i.call.rule !== "X-SPIKE" ? i.call.rule : "",
@@ -300,7 +302,7 @@ async function reactions(items: Item[]) {
   const saved = (await db.get<Record<string, Reaction>>("react")) ?? {};
   // 처음 보는 종목부터. 발표일이 빠진 예전 기록도 다시 읽는다
   const due = items
-    .filter((i) => single(i) && (!saved[i.symbol]?.dates || Date.now() - Date.parse(saved[i.symbol].at) > STALE))
+    .filter((i) => single(i) && (!saved[i.symbol]?.dates || !saved[i.symbol].shocks || Date.now() - Date.parse(saved[i.symbol].at) > STALE))
     .sort((a, b) => Number(!!saved[a.symbol]) - Number(!!saved[b.symbol]))
     .slice(0, BATCH);
   if (!due.length) return;
@@ -333,7 +335,7 @@ async function reactions(items: Item[]) {
       } catch {
         // 못 읽으면 내일 다시 (한 종목이 계속 앞자리를 막지 않게)
         const old = saved[i.symbol];
-        saved[i.symbol] = { earnings: old?.earnings ?? {}, lastEarnings: old?.lastEarnings ?? null, fed: old?.fed ?? {}, dates: old?.dates ?? [], at: new Date(Date.now() - STALE + 86400e3).toISOString() };
+        saved[i.symbol] = { earnings: old?.earnings ?? {}, lastEarnings: old?.lastEarnings ?? null, fed: old?.fed ?? {}, dates: old?.dates ?? [], shocks: old?.shocks ?? [], at: new Date(Date.now() - STALE + 86400e3).toISOString() };
       }
     }),
   );

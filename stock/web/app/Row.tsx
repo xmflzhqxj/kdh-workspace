@@ -11,7 +11,8 @@ import { daysUntil, md } from "@/lib/insight";
 import type { Factor } from "@/lib/types";
 import type { Agent } from "@/lib/learn";
 import { PHASES, type Forecast } from "@/lib/forecast";
-import { DAYS, type Groups } from "@/lib/reaction";
+import { DAYS, type Reaction } from "@/lib/reaction";
+import { Nearness, Reactions } from "./Insight";
 
 /** 화면의 한 줄: 방금 읽은 잔고 + 마지막 분석 결과 */
 export type View = Position &
@@ -156,8 +157,8 @@ function AgentLines({ agent }: { agent: Agent }) {
 const iso = (w: string) => `${w.slice(0, 4)}-${w.slice(4, 6)}-${w.slice(6, 8)}`;
 
 /** 과거 기록으로 본 앞날 (STRATEGY.md 13장). 타이밍을 바꾸지 않는다 */
-function Ahead({ forecast, reaction, agent }: { forecast?: Forecast; reaction?: Groups; agent?: Agent }) {
-  const earn = reaction?.all;
+function Ahead({ forecast, reaction, agent }: { forecast?: Forecast; reaction?: Reaction; agent?: Agent }) {
+  const earn = reaction?.earnings.all;
   if (!forecast && !earn) return null;
   return (
     <div className="mt-2 border-t border-line pt-2 text-sm leading-6">
@@ -335,6 +336,8 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
               </p>
             )}
             <Factors list={factors} act={act} growth={view.schedule?.growth} />
+            {s.gauge && <Nearness g={s.gauge} forecast={view.forecast} />}
+            <Reactions r={view.reaction} agent={view.agent} />
             <Ahead forecast={view.forecast} reaction={view.reaction} agent={view.agent} />
             {s.month && <MonthTable month={s.month} />}
             {s.holders && <HolderTable h={s.holders} />}

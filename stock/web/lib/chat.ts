@@ -118,6 +118,13 @@ export function brief(i: Item, owned: boolean) {
           주의: "과거 비율일 뿐이며 타이밍을 바꾸지 않는다",
         }
       : undefined,
+    단계근접: i.signal?.gauge
+      ? `거래량만 보면 ${i.signal.gauge.up ? "A" : "B"}${i.signal.gauge.now} 모습, 4주 평균 거래량 평소의 ${i.signal.gauge.vol.toFixed(1)}배, 늘어난 주 ${i.signal.gauge.busy}/4, 20주 평균과의 차이 ${signed(i.signal.gauge.gap)}`
+      : undefined,
+    사건때주가: i.reaction?.shocks?.map((s) => `${s.date} ${s.label}: 당일 ${signed(s.stock[0])} 20일 ${signed(s.stock[2])}(시장 ${signed(s.market[2])})`),
+    실적때시장대비: i.reaction
+      ? Object.entries(i.reaction.earnings).map(([k, g]) => `${{ all: "모든 발표", grow: "1년 전보다 증가 예상", shrink: "감소 예상", beat: "예상보다 좋음", miss: "예상보다 나쁨" }[k] ?? k} ${g.n}번: 당일 ${signed(g.sum[0] / g.n)} 20일 ${signed(g.sum[3] / g.n)}`)
+      : undefined,
     종목기록추측: i.agent?.profile
       ? {
           다음단계: i.agent.profile.next.slice(0, 2).map((n) => `${n.state} ${Math.round(n.p * 100)}%`),

@@ -108,11 +108,40 @@ export async function fedDates(): Promise<{ type: "cut" | "hike"; date: string }
 
 export const indexOf = (ticker: string, market: Market) => (market === "US" ? "^GSPC" : market === "JP" ? "^N225" : ticker.endsWith(".KQ") ? "^KQ11" : "^KS11");
 
+/** 날짜를 확인한 큰 사건. day: 그 나라 장에서 처음 반응할 수 있는 날 */
+export const SHOCKS: { date: string; label: string; kind: "전쟁" | "정책" | "돌발"; day: Record<Market, string> }[] = [
+  { date: "2025-04-02", label: "미국 상호관세 발표", kind: "정책", day: { US: "20250403", KR: "20250403", JP: "20250403" } },
+  { date: "2024-12-03", label: "국내 비상계엄", kind: "돌발", day: { US: "20241204", KR: "20241204", JP: "20241204" } },
+  { date: "2023-10-07", label: "이스라엘·하마스 전쟁", kind: "전쟁", day: { US: "20231009", KR: "20231010", JP: "20231010" } },
+  { date: "2022-02-24", label: "러시아의 우크라이나 침공", kind: "전쟁", day: { US: "20220224", KR: "20220224", JP: "20220224" } },
+  { date: "2020-03-11", label: "코로나 팬데믹 선언", kind: "돌발", day: { US: "20200311", KR: "20200312", JP: "20200312" } },
+  { date: "2019-07-01", label: "일본의 대한국 수출 규제", kind: "정책", day: { US: "20190701", KR: "20190701", JP: "20190701" } },
+  { date: "2018-03-22", label: "미국의 대중국 관세", kind: "정책", day: { US: "20180322", KR: "20180323", JP: "20180323" } },
+];
+export interface Shock {
+  date: string;
+  label: string;
+  kind: string;
+  stock: number[]; // 당일·5일·20일 주가 %
+  market: number[]; // 같은 동안 시장 %
+}
+
+/** 사건 때의 주가와 시장의 움직임 (시장을 빼지 않는다. 모두가 함께 내린 것도 보여야 한다) */
+export function shockMoves(bars: Bars, index: Bars, market: Market): Shock[] {
+  const flat = [{ date: "0", close: 1 }];
+  return SHOCKS.flatMap((s) => {
+    const own = moves(bars, flat, s.day[market]);
+    const all = moves(index, flat, s.day[market]);
+    return own && all ? [{ date: s.date, label: s.label, kind: s.kind, stock: [own[0], own[1], own[3]], market: [all[0], all[1], all[3]] }] : [];
+  });
+}
+
 export interface Reaction {
   at: string; // 계산한 때
   earnings: Groups;
   lastEarnings: string | null; // Yahoo 목록의 가장 최근 발표일
   fed: Groups; // hike / cut
+  shocks?: Shock[];
   dates?: string[]; // 지난 실적발표 반응일 (단계가 바뀐 이유를 가릴 때)
 }
 
@@ -128,5 +157,5 @@ export async function react(symbol: string, ticker: string, market: Market, past
     const m = moves(data.bars, index, day);
     if (m) addTo(groups, f.type, m);
   }
-  return { at: new Date().toISOString(), earnings: earnings.groups, lastEarnings: earnings.last, fed: groups, dates: earnings.dates };
+  return { at: new Date().toISOString(), earnings: earnings.groups, lastEarnings: earnings.last, fed: groups, dates: earnings.dates, shocks: shockMoves(data.bars, index, market) };
 }

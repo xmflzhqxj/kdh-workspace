@@ -6,7 +6,7 @@ import { daysUntil, kstDay, outlook } from "./insight";
 import type { Item, MarketEvent, News } from "./types";
 
 export interface Tracked {
-  kind: "earnings" | "rate";
+  kind: "earnings" | "rate" | "major";
   date: string | null; // 발표·결정일 YYYY-MM-DD
   label: string; // 긍정·부정·예상치 없음 / 금리 인하·인상·동결
   growth?: number | null;
@@ -15,6 +15,8 @@ export interface Tracked {
   title?: string;
   // 시장 지수의 움직임을 뺀 수익률(%). before: 처음 뉴스부터 전날까지(아직이면 지금까지)
   before?: number;
+  n1?: number; // 처음 뉴스가 뜬 날
+  n5?: number; // 그날부터 5거래일
   day?: number;
   d5?: number;
   d20?: number;
@@ -93,6 +95,18 @@ export function addRates(events: Tracked[], log: RateEntry[], country: "KR" | "U
   return events;
 }
 
+/** 전쟁·정책·돌발 사건(뉴스에서 감지한 중대한 변수). 다른 나라 일도 모두에게 걸린다 */
+export function addMajors(events: Tracked[], found: MarketEvent[], country: "KR" | "US" | "JP", today = kstDay()) {
+  for (const e of found) {
+    if (e.type !== "major" || e.ignored || (e.country !== country && e.country !== "US" && e.country !== "OTHER")) continue;
+    const date = kstDay(e.since);
+    const label = e.war ? "전쟁" : /관세|제재/.test(e.title) ? "정책" : "돌발";
+    if (daysUntil(today, date) > 30 || events.some((x) => x.kind === "major" && x.label === label && x.date && Math.abs(daysUntil(x.date, date)) < 30)) continue;
+    events.push({ kind: "major", date, label, seenAt: date, newsAt: date, title: e.title });
+  }
+  return events;
+}
+
 type Bars = { date: string; close: number }[];
 const plain = (d: string) => d.replace(/-/g, "");
 
@@ -106,6 +120,11 @@ export function measure(e: Tracked, bars: Bars, index: Bars, market: "KR" | "US"
   const start = at(bars, plain(e.newsAt ?? e.seenAt));
   const pre = first > 0 ? bars[first - 1] : bars[bars.length - 1];
   if (start && pre && start.date < pre.date) e.before = rel(start, pre);
+  const told = e.newsAt ? bars.findIndex((b) => b.date >= plain(e.newsAt!)) : -1;
+  if (told > 0) {
+    if (bars[told]) e.n1 = rel(bars[told - 1], bars[told]);
+    if (bars[told + 4]) e.n5 = rel(bars[told - 1], bars[told + 4]);
+  }
   if (first > 0) {
     const base = bars[first - 1];
     for (const [key, d] of [["day", 1], ["d5", 5], ["d20", 20]] as const) if (bars[first + d - 1]) e[key] = rel(base, bars[first + d - 1]);
