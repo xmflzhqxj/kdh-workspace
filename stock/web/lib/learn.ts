@@ -27,7 +27,55 @@ export interface Learned {
   live: Live;
   now: Record<string, Forecast>;
   tuning?: Tuning;
+  rule?: number; // 계산에 쓴 판정 기준
+  score?: Scorecard;
   seen?: string[]; // 계산을 시도한 종목 (자료가 짧아 예측이 없는 것 포함)
+}
+
+/** 앱이 실제로 낸 매수·매도타이밍. 시장 때문에 바뀐 것만 (판정 기준을 고쳐 바뀐 것은 뺀다) */
+export interface Called {
+  symbol: string;
+  week: string; // 판단에 쓴 마지막 완료 주
+  action: "매수" | "매도";
+  phase: Phase;
+  rule: string;
+}
+/** 신호 종류(단계 또는 특수 상황) → 기간별 [건수, 맞은 수, 전체 종목 평균보다 더 움직인 %의 합] */
+export type Scorecard = Record<string, [number, number, number][]>;
+
+export const SCORE_WEEKS = [4, 13, 26] as const;
+
+/** 매수는 그 뒤 전체 종목 평균보다 더 올랐으면, 매도는 덜 올랐으면 맞은 것으로 센다 */
+function scorecard(calls: Called[], points: Map<string, Point[]>): Scorecard {
+  const at = new Map([...points].map(([s, p]) => [s, new Map(p.map((x, k) => [x.w, k]))]));
+  const usual = new Map<string, number | null>();
+  const average = (week: string, h: number) => {
+    const key = `${week}:${h}`;
+    if (!usual.has(key)) {
+      const moves = [...points].flatMap(([s, p]) => {
+        const k = at.get(s)!.get(week);
+        return k != null && p[k + h] ? [p[k + h].c / p[k].c - 1] : [];
+      });
+      usual.set(key, moves.length ? moves.reduce((a, b) => a + b, 0) / moves.length : null);
+    }
+    return usual.get(key)!;
+  };
+  const out: Scorecard = {};
+  for (const call of calls) {
+    const name = call.rule.startsWith("X-") ? `특수 ${call.action}` : `${call.phase} ${call.action}`;
+    const row = (out[name] ??= SCORE_WEEKS.map(() => [0, 0, 0] as [number, number, number]));
+    const p = points.get(call.symbol);
+    const k = at.get(call.symbol)?.get(call.week);
+    SCORE_WEEKS.forEach((h, n) => {
+      const base = k == null ? null : average(call.week, h);
+      if (!p || k == null || base == null || !p[k + h]) return; // 아직 그 날이 오지 않았다
+      const excess = p[k + h].c / p[k].c - 1 - base;
+      row[n][0]++;
+      row[n][1] += Number(call.action === "매수" ? excess > 0 : excess < 0);
+      row[n][2] += excess * 100;
+    });
+  }
+  return out;
 }
 
 /** 종목마다 하나. 목록에서 빠지면 active 만 끄고 남겨 둔다 (다시 들어오면 이어 쓴다) */
@@ -64,7 +112,7 @@ async function load(items: Item[], c: Config) {
 const marketOf = (symbol: string) => (/^\d{4}$/.test(symbol) ? "JP" : /^\d[0-9A-Z]{5}$/.test(symbol) ? "KR" : "US");
 
 /** 종목별 기록을 갱신한다: 기간 추측을 다시 만들고, 바뀐 단계는 맞았는지 적는다 */
-async function profiles(items: Item[], loaded: Map<string, { ticker: string; points: Point[] }>) {
+async function profiles(items: Item[], loaded: Map<string, { ticker: string; points: Point[] }>, reset: boolean) {
   const react = (await db.get<Record<string, Reaction>>("react")) ?? {};
   const fed = ((await db.get<{ date: string }[]>("fed_dates")) ?? []).map((f) => f.date);
   const symbols = items.filter((i) => single(i) && loaded.get(i.symbol)?.points.length).map((i) => i.symbol);
@@ -108,6 +156,7 @@ async function profiles(items: Item[], loaded: Map<string, { ticker: string; poi
     agent.name = items.find((i) => i.symbol === s)!.name;
     agent.active = true;
     agent.profile = profile;
+    if (reset) agent.open = null; // 기준이 바뀌어 달라진 단계를 지난 추측의 결과로 적지 않는다
     if (profile) {
       const step = advance(agent.open, profile, points);
       agent.open = step.open;
@@ -182,14 +231,23 @@ async function weekly(items: Item[], c: Config, week: string) {
   const all = symbols.map((s) => loaded.get(s)!.points);
   const test = backtest(all);
   const now = forecasts(all, test.weight);
+  const reset = (await db.get<Learned>("learn"))?.rule !== RULE;
+  // 기준이 바뀌면 이번 주 예측을 새 기준으로 다시 적는다 (옛 기준의 것은 어차피 채점에서 빠진다)
+  if (reset) await db.set("pred_weeks", []);
   const weeks = (await db.get<string[]>("pred_weeks")) ?? [];
   // 판정 기준이 바뀌기 전의 예측은 지금 기준의 단계와 견줄 수 없어 채점에서 뺀다
   const rows = (await Promise.all(weeks.map((w) => db.get<Prediction[]>(`pred:${w}`)))).flatMap((r) => r ?? []).filter((r) => (r.rule ?? 4) === RULE);
   const gone = [...new Set(rows.map((r) => r.symbol))].filter((s) => !loaded.has(s));
   const rest = await load(gone.map((symbol) => ({ symbol, market: marketOf(symbol) }) as Item), c);
-  const tuning = await profiles(items, loaded);
+  const tuning = await profiles(items, loaded, reset);
+  const calls = (await db.get<Called[]>("calls")) ?? [];
+  const lost = [...new Set(calls.map((x) => x.symbol))].filter((s) => !loaded.has(s) && !rest.has(s));
+  const more = await load(lost.map((symbol) => ({ symbol, market: marketOf(symbol) }) as Item), c);
+  const score = scorecard(calls, new Map([...loaded, ...rest, ...more].map(([s, v]) => [s, v.points])));
   const learned: Learned = {
     tuning,
+    rule: RULE,
+    score,
     seen: items.map((i) => i.symbol),
     week,
     at: new Date().toISOString(),
@@ -225,8 +283,17 @@ async function record(items: Item[], learned: Learned) {
       return { h: o.h, top: (["A1", "A2", "A3", "B1", "B2", "B3"] as const)[o.probs.indexOf(p)], p: Math.round(p * 100) / 100, up: Math.round(o.up * 100) / 100 };
     }),
   }));
-  await db.add(`pred:${learned.week}`, rows);
+  await db.set(`pred:${learned.week}`, rows);
   await db.set("pred_weeks", [...weeks, learned.week]);
+}
+
+/** 한 달에 한 번, 채점된 신호가 있으면 성적을 알림 목록에 적는다. 규칙은 스스로 바꾸지 않는다 */
+async function review(learned: Learned) {
+  const lines = Object.entries(learned.score ?? {}).flatMap(([name, rows]) => {
+    const [n, hit] = rows[1][0] ? rows[1] : rows[0];
+    return n ? [`${name}: ${rows[1][0] ? 13 : 4}주 뒤 ${n}건 중 ${hit}건 맞음`] : [];
+  });
+  if (lines.length) await db.addAlert(`review:${kstDay().slice(0, 7)}`, "이번 달 신호 성적", lines.join("\n"));
 }
 
 async function reactions(items: Item[]) {
@@ -278,8 +345,9 @@ export async function learn(items: Item[], c: Config, macro: News[] = []) {
   if (week) {
     let learned = await db.get<Learned>("learn");
     // 새 주가 되었거나 처음 보는 종목(Top 10 교체, 새 관심)이 있으면 과거 전체로 바로 계산한다
-    if (learned?.week !== week || !learned.seen || items.some((i) => i.signal && !learned!.seen!.includes(i.symbol))) learned = await weekly(items, c, week);
+    if (learned?.week !== week || learned.rule !== RULE || !learned.seen || items.some((i) => i.signal && !learned!.seen!.includes(i.symbol))) learned = await weekly(items, c, week);
     await record(items, learned);
+    await review(learned);
   }
   await observe(items, macro);
   await reactions(items);

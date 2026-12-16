@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { db } from "@/lib/db";
 import { md } from "@/lib/insight";
-import type { Agents, Learned } from "@/lib/learn";
+import { SCORE_WEEKS, type Agents, type Learned } from "@/lib/learn";
 import { DAYS, merge, type Groups, type Reaction } from "@/lib/reaction";
 import { ChevronLeft } from "../icons";
 
@@ -103,6 +103,31 @@ export default async function ForecastPage() {
             )}
             {!!live?.calls.n && <p className="num mt-2 text-sm">매수·매도타이밍 뒤 4주 방향이 맞은 비율 <b>{pct(live.calls.hit / live.calls.n)}</b> ({live.calls.n}건)</p>}
             {!!live?.split.n && <p className="num mt-1 text-sm">수학과 AI 가 갈린 {live.split.n}건: AI 가 맞음 {live.split.ai}, 수학이 맞음 {live.split.math}</p>}
+          </Card>
+
+          <Card title="실제로 낸 신호의 성적" desc="지금부터 앱이 낸 매수·매도타이밍을 모두 적고 4·13·26주 뒤에 채점합니다. 매수는 전체 종목 평균보다 더 올랐으면, 매도는 덜 올랐으면 맞은 것입니다. 작은 숫자는 평균과의 차이입니다. 규칙은 스스로 바뀌지 않고, 한 종류가 30건 넘게 채점되면 그때 함께 검토합니다.">
+            {Object.keys(learned.score ?? {}).length ? (
+              <Table
+                head={["신호", ...SCORE_WEEKS.map((h) => `${h}주 뒤`)]}
+                rows={Object.entries(learned.score!)
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([name, row]) => [
+                    name,
+                    ...row.map(([n, hit, sum], k) =>
+                      n ? (
+                        <span key={k}>
+                          <b>{hit}/{n}</b>
+                          <span className="block text-muted">{sign(sum / n)}</span>
+                        </span>
+                      ) : (
+                        "-"
+                      ),
+                    ),
+                  ])}
+              />
+            ) : (
+              <p className="mt-3 text-sm text-muted">아직 새로 낸 신호가 없습니다. 타이밍이 바뀌면 적히고, 첫 채점은 그 4주 뒤입니다.</p>
+            )}
           </Card>
 
           <Card title="종목별: 다음 변화는 언제" desc={`종목마다 그 종목의 기록을 전체 기록과 섞어 추측합니다. 날짜는 그 주의 월요일이고, 괄호는 절반이 들어가는 범위입니다.${learned.tuning ? ` 과거 ${learned.tuning.n.toLocaleString("ko-KR")}구간 채점에서 기간 오차는 평균 ${learned.tuning.error.toFixed(1)}주(전체 기록만 쓰면 ${learned.tuning.pooled.toFixed(1)}주), 범위 안에 든 비율은 ${pct(learned.tuning.inside)}였습니다.` : ""}`}>

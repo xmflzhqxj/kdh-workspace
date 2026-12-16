@@ -5,6 +5,7 @@ import { db } from "./db";
 import { exchangeOf, type Pending } from "./digest";
 import { digest } from "./notify";
 import { countryOf, decide, RULE, severeNews, shown } from "./engine";
+import type { Called } from "./learn";
 import { active, readEvents } from "./events";
 import { readSignal } from "./history";
 import { readHolders } from "./holders";
@@ -40,6 +41,7 @@ interface Told {
   week: string;
   price: number;
   followed?: boolean;
+  call?: string; // 가진 것과 상관없는 판단. 실제로 낸 신호를 적는 데 쓴다
 }
 
 /** 동시에 몇 개씩만 (Yahoo 요청 제한) */
@@ -278,6 +280,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   const alerts: { item: Item; key: string; note?: string; line: string }[] = [];
   const first: Item[] = [];
   const switched: string[] = []; // AI 판단이 처음 붙어 타이밍이 달라진 종목
+  const calls: Called[] = [];
   for (const i of items) {
     const s = i.signal;
     if (!s || !i.call || i.error) continue;
@@ -287,6 +290,8 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     if (cross.pending.has(i.symbol)) continue; // 이번 주 AI 판단을 받은 뒤에 알린다
     const before = told[i.symbol];
     const next: Told = { action, owned: mine, week: s.week, price: s.price };
+    const now = i.call.action;
+    const was = before?.call;
     if (!before) {
       told[i.symbol] = next;
       if (timing) first.push(i);
@@ -315,7 +320,11 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     } else {
       told[i.symbol] = { ...before, owned: mine, action };
     }
+    told[i.symbol] = { ...told[i.symbol], call: now };
+    const market = !corrected && !(cross.first.has(i.symbol) && s.phase !== s.math); // 판정 방식이 바뀐 것은 신호로 세지 않는다
+    if (market && was && was !== now && (now === "매수" || now === "매도")) calls.push({ symbol: i.symbol, week: s.week, action: now, phase: s.phase, rule: i.call.rule });
   }
+  if (calls.length) await db.set("calls", [...((await db.get<Called[]>("calls")) ?? []), ...calls]); // db.add 는 없을 때만 저장한다
 
   const detail = (i: Item) => {
     const s = i.signal!;

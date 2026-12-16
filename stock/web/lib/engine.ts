@@ -25,7 +25,7 @@ function friday(week: string) {
 }
 
 /** 판정 규칙을 바꾸면 올린다. 그때 달라진 타이밍은 시장 알림이 아니라 정정 한 건으로 묶고, 예전 예측은 채점에서 뺀다 */
-export const RULE = 4;
+export const RULE = 5;
 
 /** 일봉(오래된 것부터)을 주 단위로 묶는다. */
 export function toWeeks(bars: Bar[]): WeekBar[] {
@@ -65,7 +65,7 @@ export const shown = (action: Action, owned: boolean): Action => (!owned && (act
 
 export interface Step {
   up: boolean; // A(true) / B
-  stage: 1 | 2 | 3; // 단계 숫자 (한 방향 안에서는 내려오지 않는다)
+  stage: 1 | 2 | 3; // 단계 숫자 (방향이 바뀌면 1부터, 한 방향 안에서는 내려오지 않는다)
   now: 1 | 2 | 3; // 그 주의 최근 4주 거래량만 본 숫자
   usual: number; // 평소 = 최근 1년 주간 거래량의 중앙값
 }
@@ -96,7 +96,8 @@ export function trace(weeks: WeekBar[], c: Config) {
     const usual = median(vol.slice(Math.max(0, k - 51), k + 1).filter((v) => v > 0)) || 1;
     const r = vol.slice(k - 3, k + 1).map((v) => v / usual);
     const now = avg(r) >= c.volBurst ? 3 : r.filter((x) => x >= c.volUp).length >= c.upWeeks ? 2 : 1;
-    stage = up === wasUp && stage > now ? stage : now; // 지침의 순서대로 1→2→3 으로만 간다
+    // 방향이 바뀌면 거래량이 많아도 1(초입)부터 다시 센다: A3→B1, B3→A1. 같은 방향에서는 내려오지 않는다
+    stage = wasUp === null ? now : up !== wasUp ? 1 : stage > now ? stage : now;
     out[k] = { up, stage, now, usual };
   }
   return out;
@@ -194,6 +195,8 @@ function phaseWhy(s: Signal, c: Config) {
   const against = !!m && (s.phase[0] === "A" ? m.change < 0 : m.change > 0);
   const still = against ? `이번 달은 ${m.change < 0 ? "내렸지만" : "올랐지만"} 아직 ${flow} 흐름으로 보아` : "";
   if (level === 1) {
+    // 1인데 거래량이 많을 수 있는 것은 방향이 막 바뀐 주뿐이다
+    if ((s.stageNow ?? 1) > 1) return `${head}. ${flow} 흐름으로 막 바뀐 주라 거래량과 상관없이 1단계부터 다시 셉니다. ${tail}.`;
     if (still) return `${head}. ${still} ${tail}.`;
     return `${head}${m ? "" : "이 "}이며, 거래량이 늘었다고 볼 정도는 아닌 ${flow} 흐름이라 ${tail}.`;
   }
