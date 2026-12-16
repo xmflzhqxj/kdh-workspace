@@ -15,37 +15,44 @@ export interface Usage {
   model?: string;
 }
 
-export async function generate(prompt: string, config: Record<string, unknown> = {}): Promise<string | null> {
+/** 여러 질문을 동시에 보낸다. 사용 횟수는 한 곳에서 세고 한 번만 적는다(동시에 따로 적으면 덜 세어진다). */
+export async function generateAll(prompts: string[], config: Record<string, unknown> = {}): Promise<(string | null)[]> {
+  const none = prompts.map(() => null);
   const key = process.env.GEMINI_API_KEY;
-  if (!key) return null;
+  if (!key || !prompts.length) return none;
   const date = new Date(Date.now() - 8 * 3600e3).toISOString().slice(0, 10); // 한도는 태평양 시간 자정에 새로 시작
   const saved = await db.get<Usage>("ai_usage");
   const usage: Usage = saved?.date === date ? saved : { date, n: 0, until: 0 };
-  if (usage.until > Date.now()) return null;
-  let text: string | null = null;
-  for (const model of process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : MODELS) {
-    if (usage.n >= DAILY) break;
-    usage.n++;
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0, ...config } }),
-        signal: AbortSignal.timeout(25000),
-      });
-      text = (await res.json())?.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
-    } catch {
-      text = null;
+  if (usage.until > Date.now()) return none;
+  const ask = async (prompt: string) => {
+    for (const model of process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : MODELS) {
+      if (usage.n >= DAILY) break;
+      usage.n++;
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0, ...config } }),
+          signal: AbortSignal.timeout(25000),
+        });
+        const text: string | null = (await res.json())?.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
+        if (text) {
+          usage.model = model;
+          return text;
+        }
+      } catch {
+        /* 다음 모델로 */
+      }
     }
-    if (text) {
-      usage.model = model;
-      break;
-    }
-  }
-  if (!text) usage.until = Date.now() + 3600e3;
+    return null;
+  };
+  const texts = await Promise.all(prompts.map(ask));
+  if (texts.every((t) => !t)) usage.until = Date.now() + 3600e3; // 모두 실패하면 1시간 쉰다
   await db.set("ai_usage", usage);
-  return text;
+  return texts;
 }
+
+export const generate = async (prompt: string, config: Record<string, unknown> = {}) => (await generateAll([prompt], config))[0];
 
 /** 선택 기능: GEMINI_API_KEY 가 있으면 지침 문서 전체와 뉴스를 AI 에게 읽혀 의견을 받는다. 계좌번호·키·수량·시세는 보내지 않는다. */
 export async function opinion(strategy: string, snap: Snapshot, changed: Item[]) {

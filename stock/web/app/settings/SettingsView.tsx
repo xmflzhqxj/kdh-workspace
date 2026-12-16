@@ -171,7 +171,7 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
           </Card>
         )}
 
-        <Card title="AI 교차 판단">
+        <Card title="AI 판단">
           <p className="num text-sm leading-6">
             <b>{ai ? "켜져 있습니다" : "꺼져 있습니다"}</b>
             {(usage || chat) && <span className="text-muted">{usage ? ` · 분석 ${usage.n}번` : ""}{chat ? ` · 상담 ${chat.n}번` : ""}</span>}
