@@ -7,7 +7,8 @@
 - **가계부(`money/moneybook`)**: 눌림 표시, 진행률, 당겨서 새로고침, 새 버전 알림. money 의 md 문서에는 UI 설명이 거의 없어 **코드를 읽고 정리**했다.
 - **Apple Human Interface Guidelines**: [Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons), [Managing accounts](https://developer.apple.com/design/human-interface-guidelines/managing-accounts)
 - **GitHub**: [Embla Carousel](https://github.com/davidjerleke/embla-carousel) (MIT, 옆으로 밀기)
-- 적용 예: `stock/web`
+- **HIG (2026-12-17 두 앱 통일)**: `toolbars.md`, `buttons.md`, `typography.md`, `color.md`, `layout.md` (`.claude/skills/apple-design/references/hig/`)
+- 적용 예: `stock/web`, `money/moneybook`
 
 ## 1. 누를 수 있는 것은 누르는 순간 보인다
 
@@ -19,10 +20,10 @@ HIG: "Always include a press state for a custom button. Without a press state, a
 
 ```css
 button, summary, [role="tab"] { position: relative; }
-button::after, summary::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
+button::after, summary::after, [role="tab"]::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
   background: oklch(0.2 0.01 286 / 16%); box-shadow: inset 0 2px 6px oklch(0.2 0.01 286 / 18%);
   opacity: 0; pointer-events: none; transition: opacity 0.28s ease-out; }
-button:not(:disabled):active::after, summary:active::after { opacity: 1; transition-duration: 0s; }
+button:not(:disabled):active::after, summary:active::after, [role="tab"]:active::after { opacity: 1; transition-duration: 0s; }
 ```
 
 - **iOS 함정**: 문서에 `touchstart` 리스너가 하나도 없으면 `:active` 가 안 먹는다. 빈 리스너를 건다(`Guard.tsx`, 가계부 `MobileShell.tsx`).
@@ -92,14 +93,14 @@ HIG: 인증 방법의 이름을 버튼에 적는다("Face ID로 로그인"). 기
 - 한국어, 모바일 우선. 상승=빨강, 하락=파랑, 색만으로 구분하지 않고 글자를 함께 쓴다.
 - 화면을 만든 뒤에는 휴대폰 폭과 데스크톱 폭을 스크린샷으로 확인한다.
 
-## 11. 밝은 화면은 애플 기본 앱처럼 (2026-12-14 사용자 결정, `stock/web`)
+## 11. 밝은 화면은 애플 기본 앱처럼 (2026-12-14 사용자 결정. 2026-12-17부터 두 앱 모두)
 
 메모·미리 알림·사진의 방식. 근거는 HIG `color.md`, `typography.md`, `layout.md`, `sheets.md`.
 
 - 바탕은 **흰색**, 묶음은 옅은 회색(`#f5f5f7`), 묶음 안의 작은 상자는 다시 흰색. 그림자 대신 면 색으로 나눈다.
 - 글자는 검정(`#1d1d1f`)·회색(`#626267`). 글꼴은 `-apple-system`(아이폰에서는 SF)을 맨 앞에 둔다.
 - 화면 제목은 큰 제목(32px 굵게). 탭은 회색 줄 위에 흰 알약이 미끄러지는 분할 컨트롤.
-- 색 하나는 뜻 하나: 주식 앱에서 빨강=상승, 파랑=하락이므로 누르는 버튼은 검정으로 한다.
+- 색 하나는 뜻 하나: 빨강·파랑은 값의 뜻(주식은 상승·하락, 가계부는 지출·입금)이므로 누르는 버튼은 검정으로 한다.
 - 대기 화면(`launch.html`, `Splash.tsx`, `public/splash/`)도 같은 흰 바탕.
 - 홈 화면 아이콘도 기본 앱처럼 **두 색**(2026-12-14 사용자 결정): 흰 바탕 + 빨강 그림 하나(알림 종 안의 오르는 화살표). 같은 색의 명암과 옅은 그림자로만 입체감을 준다. 검은 바탕, 격자선, 글자는 넣지 않는다. 그림을 바꿀 때는 파일 이름도 바꾼다(아이폰이 옛 아이콘을 붙잡는다).
 
@@ -121,3 +122,27 @@ HIG: 인증 방법의 이름을 버튼에 적는다("Face ID로 로그인"). 기
 - **스크롤 스냅**: 가로 칩 줄은 칩 앞머리에 맞춰 멈춘다(`snap-x`, 강제하지 않음).
 - **당겨서 새로고침**: 56px 를 넘으면 아이콘의 색과 크기가 바뀐다.
 - **쓰지 않는다**: 패럴랙스, 스크롤 리빌, 진행 표시줄, 핀 고정, 줌, 스크럽, 글자 채우기, 무한 스크롤. 소개 페이지·긴 글에 맞는 효과이거나, 볼 때마다 내용을 늦게 보여준다. 가계부는 한 달 내역을 이미 다 받아 둔다.
+
+## 14. 두 앱이 같이 쓰는 모양 (2026-12-17 사용자 결정, `stock/web` · `money/moneybook`)
+
+두 앱에 모두 있는 것은 같은 모양으로 만든다. 한쪽을 바꾸면 다른 쪽도 바꾼다. 앱마다 다른 내용(차트, 카테고리, 탭, 상담)은 각자 둔다.
+
+| 무엇 | 값 |
+|---|---|
+| 글꼴 | 글자·숫자 모두 `-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard Variable", "Pretendard"`. 숫자는 `tabular-nums`, 자간 -0.02em. 따로 받는 숫자 글꼴은 쓰지 않는다 |
+| 색 | 바탕 `#ffffff`, 묶음 `#f5f5f7`, 선 `#e3e3e8`, 글자 `#1d1d1f`, 옅은 글자 `#626267`, 주 버튼 `#1d1d1f` 바탕에 흰 글자 |
+| 화면 옆 여백 | 16px |
+| 첫 화면 제목 | 32px 굵게. 새 버전 글자는 그 아래 12px 파랑 (5장) |
+| 오른쪽 위 버튼 | 설정, 새로고침 순서. 44px 원, 옅은 회색 바탕, 검정 아이콘 19px, 사이 8px. 빨간 점은 새로고침 오른쪽 위 |
+| 화면 옮기기 | 톱니바퀴와 뒤로 버튼은 옮겨질 때까지 돈다 (2장) |
+| 설정 화면 머리 | 흰 바탕, 뒤로 버튼(바탕 없음) + 20px 굵은 "설정" |
+| 묶음(섹션) | 모서리 20px, 안쪽 16px, 테두리·그림자 없음. 묶음 사이 12px. 제목 16px 굵게, 설명 12px 옅은 글자 |
+| 접힘 줄 | 묶음 하나에 줄 하나. 높이 48px 이상, 왼쪽 정렬, 16px 굵게 |
+| 버튼·입력칸 | 모서리 12px, 높이 48px(작은 것도 44px 이상), 글자 14px 중간 굵기. 입력칸은 흰 바탕 + 선, 글자 16px |
+| 나눠 고르기 | 회색 줄 위에 흰 알약 (11장의 탭과 같다) |
+| 눌림 | 1장 그대로 + 0.97 로 줄어든다. 진한 바탕은 흰색 24% 로 덮는다 |
+| 당겨서 새로고침 | 36px 원. 56px 를 넘으면 검정 바탕 흰 아이콘 (4·13장) |
+
+**HIG 근거**: 오른쪽 위에는 자주 쓰는 동작만 묶어 두고 같은 모양의 심볼 버튼을 쓴다(`toolbars.md`). 버튼은 44×44pt 이상(`buttons.md › Best practices`). 시스템 글꼴과 큰 글자 단계(`typography.md`). 같은 색을 다른 뜻에 쓰지 않는다(`color.md › Best practices`).
+
+**남겨 둔 차이**: 가계부의 지출·입금·카테고리 색, 넓은 화면의 2·3단 배치, 결제 확인 시트, 로그인·설치 안내 흐름.
