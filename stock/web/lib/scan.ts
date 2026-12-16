@@ -1,15 +1,16 @@
 import { opinion } from "./ai";
-import { headline } from "./brief";
+import { chanceLine, headline } from "./brief";
 import { readCalendar } from "./calendar";
 import { db } from "./db";
 import { exchangeOf, type Pending } from "./digest";
 import { digest } from "./notify";
 import { countryOf, decide, RULE, severeNews, shown } from "./engine";
-import type { Called } from "./learn";
+import type { Called, Learned } from "./learn";
 import { active, readEvents } from "./events";
 import { readSignal } from "./history";
 import { readHolders } from "./holders";
 import { crossCheck } from "./judge";
+import type { Reaction } from "./reaction";
 import { kbSession, type KbSession } from "./kb";
 import { factorsFor, listed, prune } from "./insight";
 import { fetchSeries } from "./market";
@@ -164,10 +165,41 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     else if (i.signal) i.price = i.signal.price;
   }
 
-  // 4-1) AI 교차 판단: 수학 계산과 다르면 AI 를 따른다
+  // 4-1) AI 판단: 수학 계산·과거 통계·뉴스·세계 이슈를 함께 주고 단계별 확률을 묻는다. 뉴스와 사건은 직전 분석까지의 것을 쓴다
   const judged = items.filter((i) => i.signal?.since);
-  const targetsForAi = judged.map((i) => ({ symbol: i.symbol, name: i.name, market: i.market, signal: i.signal! }));
-  const cross = await crossCheck(targetsForAi, strategy.text, c, (t) => has(t.symbol));
+  const [learnedBefore, reactions, eventsBefore] = await Promise.all([db.get<Learned>("learn"), db.get<Record<string, Reaction>>("react"), db.get<MarketEvent[]>("events")]);
+  const issues = (eventsBefore ?? []).filter((e) => active(e));
+  const world = {
+    sig: issues.map((e) => `${e.type}:${e.country}:${e.since.slice(0, 10)}`).sort().join(),
+    data: {
+      세계이슈: issues.map((e) => `${e.type === "major" ? "중대한 변수" : e.type === "cut" ? "금리 인하" : "금리 인상"}(${e.country}) ${e.title}`),
+      시장뉴스: (prev?.macroNews ?? []).slice(0, 10).map((n) => n.title),
+      미국10년물: prev?.rate,
+      국제유가_4주변화pct: prev?.oil?.change,
+      지수단계: prev?.markets?.map((m) => `${m.name} ${m.signal.phase}`),
+    },
+  };
+  const targetsForAi = judged.map((i) => {
+    const s = i.signal!;
+    const before = old.get(i.symbol);
+    return {
+      symbol: i.symbol,
+      name: i.name,
+      market: i.market,
+      signal: s,
+      // 잔고·시세(KB 값)는 넣지 않는다
+      context: {
+        수학계산: { 단계: s.math ?? s.phase, 단계근접: s.gauge },
+        과거통계: learnedBefore?.now[i.symbol]?.odds.filter((o) => o.h <= 13).map((o) => ({ 주뒤: o.h, 확률: o.probs.map((p) => Math.round(p * 100)) })),
+        뉴스: i.news.slice(0, 5).map((n) => `${n.tone > 0 ? "호재 " : n.tone < 0 ? "악재 " : ""}${n.title}`),
+        실적발표: before?.schedule,
+        지난실적때_시장대비: reactions?.[i.symbol]?.earnings.all,
+      },
+    };
+  });
+  const cross = await crossCheck(targetsForAi, strategy.text, c, (t) => has(t.symbol), world);
+  // 알림 문구에 "4주 뒤" 확률을 쓴다 (AI 답이 없는 종목은 과거 통계)
+  for (const i of items) i.forecast = learnedBefore?.now[i.symbol];
   targetsForAi.forEach((t, n) => (judged[n].signal = t.signal));
 
   // 4-2) 누가 사고파는지 (국내). 보유 종목부터
@@ -300,7 +332,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     } else if (corrected && before.action !== action) {
       told[i.symbol] = next;
       fixed.push(`${i.name} ${before.action} → ${action}`);
-    } else if (cross.first.has(i.symbol) && before.action !== action && s.ai && s.phase !== s.math) {
+    } else if (cross.first.has(i.symbol) && before.action !== action) {
       told[i.symbol] = next; // 시장이 아니라 판정 방식이 바뀐 것: 종목마다 알리지 않고 한 번에 묶는다
       switched.push(`${i.name} ${before.action} → ${action}`);
     } else if (timing && before.action !== action) {
@@ -321,7 +353,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
       told[i.symbol] = { ...before, owned: mine, action };
     }
     told[i.symbol] = { ...told[i.symbol], call: now };
-    const market = !corrected && !(cross.first.has(i.symbol) && s.phase !== s.math); // 판정 방식이 바뀐 것은 신호로 세지 않는다
+    const market = !corrected && !cross.first.has(i.symbol); // 판정 방식이 바뀐 것은 신호로 세지 않는다
     if (market && was && was !== now && (now === "매수" || now === "매도")) calls.push({ symbol: i.symbol, week: s.week, action: now, phase: s.phase, rule: i.call.rule });
   }
   if (calls.length) await db.set("calls", [...((await db.get<Called[]>("calls")) ?? []), ...calls]); // db.add 는 없을 때만 저장한다
@@ -331,6 +363,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
     const week = s.weeks[s.weeks.length - 1];
     return [
       `${s.phase} ${bars(s.phase)} · 최근 1주 ${signed(week.change)}, 거래량 평소의 ${week.vol.toFixed(1)}배`,
+      chanceLine(i),
       i.call!.why,
       strategy.rules[i.call!.rule],
       ...(i.factors ?? []).filter((f) => f.side !== "check").map((f) => `근거: ${f.text}`),
@@ -351,8 +384,8 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   }
 
   if (switched.length) {
-    const title = `AI 교차 판단으로 타이밍이 바뀐 종목 ${switched.length}개`;
-    const { added } = await db.addAlert(`ai-on:${today()}:${switched.length}`, title, `${time} · 시장이 움직인 것이 아니라 AI 판단을 처음 적용한 결과입니다\n${switched.join("\n")}`);
+    const title = `AI 판단 방식이 바뀌어 타이밍이 달라진 종목 ${switched.length}개`;
+    const { added } = await db.addAlert(`ai-on:${today()}:${switched.length}`, title, `${time} · 시장이 움직인 것이 아니라 AI 판단을 새로 적용한 결과입니다\n${switched.join("\n")}`);
     if (added) sent.push({ market: null, title });
   }
 

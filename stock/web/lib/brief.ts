@@ -31,9 +31,33 @@ export const stayed = (s: Signal) => (!s.math || s.phase === s.math ? `${s.weeks
 export const actionOf = (i: Item) => (i.signal && i.call ? shown(i.call.action, i.qty > 0) : null);
 const MARK = { 매수: "🔴매수", 매도: "🔵매도", 보유: "⚪보유", 기다림: "⚪기다림" } as const;
 
+const PHASES = ["A1", "A2", "A3", "B1", "B2", "B3"];
+
+/** 지금 단계일 확률과 4·13주 뒤에도 그 단계일 확률. AI 답이 없으면 과거 통계(지금 확률은 없음) */
+export function chance(item: Item) {
+  const s = item.signal!;
+  const k = PHASES.indexOf(s.phase);
+  if (s.ai?.now) return { ai: true, now: s.ai.now[k], w4: s.ai.w4?.[k], w13: s.ai.w13?.[k] };
+  const at = (h: number) => (item.forecast?.phase === s.phase ? item.forecast.odds.find((o) => o.h === h)?.probs[k] : undefined);
+  return { ai: false, now: undefined, w4: at(4), w13: at(13) };
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+/** 알림 본문의 확률 줄 */
+export function chanceLine(item: Item) {
+  const s = item.signal!;
+  const p = chance(item);
+  return [p.now != null && `지금 ${s.phase} ${pct(p.now)}`, p.w4 != null && `4주 뒤에도 ${pct(p.w4)}`, p.w13 != null && `13주 뒤에도 ${pct(p.w13)}`].filter(Boolean).join(" · ") + (p.ai ? " (AI 판단)" : p.w4 != null ? " (과거 통계)" : "");
+}
+
+/** 알림 한 줄: "🔵매도 삼성전자 · B1 70% · 4주뒤 B1 60%" */
 export function headline(item: Item, all: Item[]) {
   const s = item.signal!;
   // 단계보다 앞서는 상황(3-1장)이면 단계만 보고 헷갈리지 않게 표시한다
   const first = item.call?.rule.startsWith("X-") ? " · 뉴스·금리 우선" : "";
-  return `${MARK[actionOf(item) ?? "기다림"]} ${nameAmong(item, all)} · ${s.phase} ${stayed(s)}${first}`;
+  const p = chance(item);
+  const now = p.now != null ? `${s.phase} ${pct(p.now)}` : `${s.phase} ${stayed(s)}`;
+  const later = p.w4 != null ? ` · 4주뒤 ${s.phase} ${pct(p.w4)}` : "";
+  return `${MARK[actionOf(item) ?? "기다림"]} ${nameAmong(item, all)} · ${now}${later}${first}`;
 }

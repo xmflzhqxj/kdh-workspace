@@ -130,7 +130,7 @@ export interface Signal {
   month?: Month;
   math?: Phase; // 수학 계산 단계 (AI 판단을 적용해도 남긴다)
   gauge?: Gauge;
-  ai?: { before?: Phase; phase: Phase; reason: string };
+  ai?: { before?: Phase; phase: Phase; reason: string; now?: number[]; w4?: number[]; w13?: number[]; events?: string[] };
   holders?: Holders;
 }
 

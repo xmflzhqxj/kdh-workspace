@@ -275,6 +275,7 @@ export interface Prediction {
   action: Action;
   price: number; // Yahoo 값 (KB 값이 아니다)
   odds: { h: number; top: Phase; p: number; up: number }[];
+  ai?: { w4: number[]; w13: number[] }; // AI 가 그때 말한 단계별 확률 (PHASES 순서)
 }
 
 export interface Live {
@@ -285,6 +286,8 @@ export interface Live {
   calls: { n: number; hit: number };
   /** 수학과 AI 의 단계가 갈린 경우, 4주 뒤 가격 방향을 맞힌 횟수 */
   split: { n: number; ai: number; math: number };
+  /** AI 가 가장 높게 본 단계가 4·13주 뒤 수학 계산 단계와 같았던 횟수 */
+  aiOdds?: { h: number; n: number; hit: number }[];
 }
 
 /** 남겨 둔 예측을 실제 주봉과 견준다 */
@@ -292,10 +295,18 @@ export function grade(rows: Prediction[], actual: Map<string, Point[]>): Live {
   const scores = HORIZONS.map((h) => ({ h, n: 0, hit: 0, same: 0, upHit: 0 }));
   const calls = { n: 0, hit: 0 };
   const split = { n: 0, ai: 0, math: 0 };
+  const aiOdds = [4, 13].map((h) => ({ h, n: 0, hit: 0 }));
   for (const r of rows) {
     const points = actual.get(r.symbol);
     const at = points?.findIndex((p) => p.w === r.week) ?? -1;
     if (at < 0) continue;
+    for (const a of aiOdds) {
+      const probs = a.h === 4 ? r.ai?.w4 : r.ai?.w13;
+      const later = points![at + a.h];
+      if (!probs || !later) continue;
+      a.n++;
+      if (PHASES[probs.indexOf(Math.max(...probs))] === later.phase) a.hit++;
+    }
     for (const o of r.odds) {
       const later = points![at + o.h];
       if (!later) continue;
@@ -321,5 +332,5 @@ export function grade(rows: Prediction[], actual: Map<string, Point[]>): Live {
       if (says(r.math) === rose) split.math++;
     }
   }
-  return { weeks: new Set(rows.map((r) => r.week)).size, rows: rows.length, scores, calls, split };
+  return { weeks: new Set(rows.map((r) => r.week)).size, rows: rows.length, scores, calls, split, aiOdds };
 }

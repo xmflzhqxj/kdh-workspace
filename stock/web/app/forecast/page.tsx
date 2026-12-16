@@ -119,6 +119,7 @@ export default async function ForecastPage() {
                 rows={live.scores.filter((s) => s.n).map((s) => [`${s.h}주 뒤`, pct(s.hit / s.n), pct(s.same / s.n), pct(s.upHit / s.n), s.n])}
               />
             )}
+            {live?.aiOdds?.map((a) => !!a.n && <p key={a.h} className="num mt-1 text-sm">AI 의 {a.h}주 뒤 단계 예측 {a.n}건 중 <b>{a.hit}건</b> 맞음</p>)}
             {!!live?.calls.n && <p className="num mt-2 text-sm">매수·매도타이밍 뒤 4주 방향이 맞은 비율 <b>{pct(live.calls.hit / live.calls.n)}</b> ({live.calls.n}건)</p>}
             {!!live?.split.n && <p className="num mt-1 text-sm">수학과 AI 가 갈린 {live.split.n}건: AI 가 맞음 {live.split.ai}, 수학이 맞음 {live.split.math}</p>}
           </Card>

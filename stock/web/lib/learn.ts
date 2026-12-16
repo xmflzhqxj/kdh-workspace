@@ -283,6 +283,7 @@ async function record(items: Item[], learned: Learned) {
     math: i.signal!.math ?? i.signal!.phase,
     action: i.call?.action ?? i.signal!.action,
     price: i.signal!.price,
+    ai: i.signal!.ai?.w4 && i.signal!.ai.w13 ? { w4: i.signal!.ai.w4, w13: i.signal!.ai.w13 } : undefined,
     odds: learned.now[i.symbol].odds.map((o) => {
       const p = Math.max(...o.probs);
       return { h: o.h, top: (["A1", "A2", "A3", "B1", "B2", "B3"] as const)[o.probs.indexOf(p)], p: Math.round(p * 100) / 100, up: Math.round(o.up * 100) / 100 };

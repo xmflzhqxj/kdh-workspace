@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { stayed } from "@/lib/brief";
 import { shown } from "@/lib/engine";
-import type { Item, Month, News, Position, Holders } from "@/lib/types";
+import type { Item, Month, News, Position, Holders, Signal } from "@/lib/types";
 import { money, monthDay, Outlook, PhaseBar, send, signed, Timing, tone, when, won } from "./shared";
 import History from "./History";
 import WeekCompare from "./WeekCompare";
@@ -253,17 +253,26 @@ const SPECIAL: Record<string, string> = {
   "X-BAD-HOLD": "악재에도 주가가 버팀",
 };
 
-/** 지금 단계가 4주 뒤에도 같았던 비율과, 그 밖에 가장 많았던 단계 */
-function Chance({ forecast, phase }: { forecast?: Forecast; phase: string }) {
-  const probs = forecast?.odds[0]?.probs;
-  if (!forecast || !probs) return null;
-  const here = forecast.phase;
-  const next = probs.map((p, i) => [p, PHASES[i]] as const).filter(([, n]) => n !== here).sort((a, b) => b[0] - a[0])[0];
+/** 지금 그 단계일 확률과 4주·13주 뒤에도 그 단계일 확률. AI 답이 없으면 과거 통계 */
+function Chance({ signal, forecast }: { signal: Signal; forecast?: Forecast }) {
+  const k = PHASES.indexOf(signal.phase);
+  const ai = signal.ai?.now ? signal.ai : null;
+  const past = forecast?.odds[0];
+  const here = forecast?.phase;
+  const history = past && here ? `과거 통계: 4주 뒤 ${here} ${pct(past.probs[PHASES.indexOf(here)])}` : null;
+  if (!ai) return history && <p className="num mt-1.5 text-sm leading-6">{history}</p>;
+  const top = ai.w4!.indexOf(Math.max(...ai.w4!));
   return (
-    <p className="num mt-1.5 text-sm leading-6">
-      {here === phase ? `4주 뒤에도 ${here}일 확률 ` : `계산 단계 ${here} 기준 · 4주 뒤 ${here} 확률 `}<b className="text-lg">{pct(probs[PHASES.indexOf(here)])}</b>
-      {next && next[0] >= 0.005 && <span className="text-muted"> · 다음 후보 {next[1]} {pct(next[0])}</span>}
-    </p>
+    <div className="num mt-1.5 leading-6">
+      <p className="text-sm">
+        지금 {signal.phase}일 확률 <b className="text-lg">{pct(ai.now![k])}</b>
+      </p>
+      <p className="text-sm">
+        4주 뒤에도 <b>{pct(ai.w4![k])}</b> · 13주 뒤에도 <b>{pct(ai.w13![k])}</b>
+        {top !== k && <span className="text-muted"> · 4주 뒤 가장 유력 {PHASES[top]} {pct(ai.w4![top])}</span>}
+      </p>
+      <p className="text-xs text-muted">AI 판단{history && ` · ${history}`}</p>
+    </div>
   );
 }
 
@@ -272,6 +281,7 @@ function Happened({ view, heavy, left }: { view: View; heavy?: string; left: num
   const special = view.call && SPECIAL[view.call.rule];
   const rows: { key: string; used?: boolean; text: React.ReactNode }[] = [];
   if (special) rows.push({ key: "special", used: true, text: `${special}: 단계보다 앞서 적용` });
+  for (const [n, text] of (view.signal?.ai?.events ?? []).entries()) rows.push({ key: `ai${n}`, used: true, text });
   if (heavy && !special) rows.push({ key: "heavy", text: <span className="line-clamp-2">{heavy}</span> });
   if (view.schedule && left != null && left >= 0 && left <= 14)
     rows.push({ key: "earn", text: <>실적발표 {md(view.schedule.date)} ({left === 0 ? "오늘" : `${left}일 뒤`}) <Outlook growth={view.schedule.growth} /></> });
@@ -379,7 +389,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
               {s.phase} {STAGE[s.phase]}
               <Timing action={act} />
             </h3>
-            <Chance forecast={view.forecast} phase={s.phase} />
+            <Chance signal={s} forecast={view.forecast} />
             {view.call && (
               <p className="mt-2 text-sm leading-6">
                 {view.call.short ?? view.call.why}

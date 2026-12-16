@@ -296,8 +296,11 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
       : make("기다림", "X-BAD-HOLD", "단계(B1)는 매도지만 악재에도 내리지 않아 팔지 않고 기다립니다.");
   }
 
+  // AI 가 확률까지 답했으면 AI 의 근거 문장을 보여준다. 지침의 순서 때문에 단계를 달리 두었으면 그 사실을 말한다
+  const byAi = !s.ai?.now ? undefined : s.ai.phase === s.phase ? s.ai.reason : `AI는 ${s.ai.phase}로 봤지만 지침의 순서에 맞춰 ${s.phase}로 둡니다. ${measured(s)}`.trim();
+
   if (s.ai && s.math && s.phase !== s.math) {
-    return make(s.action, `AI-${s.phase}`, `${measured(s)}${s.ai.reason} (수학 계산 ${s.math}, AI 판단 ${s.phase}: AI 판단을 따릅니다)`, `수학 계산은 ${s.math}, AI 판단은 ${s.phase}라 AI를 따랐습니다. ${measured(s)}`.trim());
+    return make(s.action, `AI-${s.phase}`, `${measured(s)}${s.ai.reason} (수학 계산 ${s.math}, AI 판단 ${s.phase}: AI 판단을 따릅니다)`, byAi ?? `수학 계산은 ${s.math}, AI 판단은 ${s.phase}라 AI를 따랐습니다. ${measured(s)}`.trim());
   }
-  return make(s.action, `C-${s.phase}`, phaseWhy(s, c), phaseShort(s, c));
+  return make(s.action, `C-${s.phase}`, phaseWhy(s, c), byAi ?? phaseShort(s, c));
 }
