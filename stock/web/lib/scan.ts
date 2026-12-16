@@ -147,7 +147,7 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
 
   // 4) 차트: 보유 종목은 매번, 나머지는 6시간이 지난 것부터
   const owned = items.filter((i) => i.qty > 0);
-  const stale = items.filter((i) => i.qty <= 0 && (corrected || age(i.asOf) > 6 * HOUR)).sort((a, b) => (a.asOf ?? "").localeCompare(b.asOf ?? "")).slice(0, corrected ? items.length : BUDGET);
+  const stale = items.filter((i) => i.qty <= 0 && (corrected || !i.signal?.gauge || age(i.asOf) > 6 * HOUR)).sort((a, b) => (a.asOf ?? "").localeCompare(b.asOf ?? "")).slice(0, corrected ? items.length : BUDGET);
   await pool([...owned, ...stale], 5, async (i) => {
     try {
       i.signal = await readSignal(i.symbol, i.market as Watch["market"], c);

@@ -24,7 +24,7 @@ function Meter({ label, text, value, up }: { label: string; text: string; value:
 }
 
 /** 지금 단계가 앞뒤 단계에 얼마나 가까운지: 단계를 정하는 숫자가 기준선까지 얼마나 왔는가 (STRATEGY.md 13장) */
-export function Nearness({ g, forecast }: { g: Gauge; forecast?: Forecast }) {
+export function Nearness({ g, forecast, phase }: { g: Gauge; forecast?: Forecast; phase: string }) {
   const side = g.up ? "A" : "B";
   const here = `${side}${g.stage}`;
   const other = g.up ? "B1(하락 초입)" : "A1(상승 초입)";
@@ -38,6 +38,7 @@ export function Nearness({ g, forecast }: { g: Gauge; forecast?: Forecast }) {
         계산 단계 <b>{here}</b> ·{" "}
         {g.now < g.stage ? <>거래량만 보면 <b>이전 {side}{g.now} 모습</b></> : g.now > g.stage ? <>거래량만 보면 <b>다음 {side}{g.now} 모습</b></> : <>거래량도 {here} 모습</>}
       </p>
+      {phase !== here && <p className="mt-1 text-xs leading-5 text-muted">위의 {phase}는 AI 판단이고, 아래 막대와 확률은 수학 계산({here}) 기준입니다.</p>}
       {g.stage === 1 && <Meter label={`다음 ${side}2 까지: 거래량 늘어난 주`} text={`${g.busy} / ${g.need.busy}주`} value={g.busy / g.need.busy} up={g.up} />}
       {g.stage === 2 && <Meter label={`다음 ${side}3 까지: 4주 평균 거래량`} text={`평소의 ${g.vol.toFixed(1)}배 / ${g.need.vol}배`} value={g.vol / g.need.vol} up={g.up} />}
       <Meter label={`${other}로 꺾이기까지: 20주 평균 ${g.up ? "아래" : "위"}에 있은 주`} text={`${Math.min(against, g.need.weeks)} / ${g.need.weeks}주`} value={against / g.need.weeks} up={!g.up} />
@@ -91,7 +92,7 @@ export function Reactions({ r, agent }: { r?: Reaction; agent?: Agent }) {
   if (!past.length && !shocks.length && !now.length) return null;
   return (
     <details className="mt-2 border-t border-line pt-2">
-      <summary className="press cursor-pointer py-1 text-sm font-semibold">이 종목은 실적·금리·큰 사건 때 어땠나</summary>
+      <summary className="press cursor-pointer py-1 text-sm font-semibold">이 종목은 실적·금리·큰 사건 때 어땠나 <span aria-hidden className="text-muted">▾</span></summary>
       {!!past.length && (
         <>
           <p className="mt-2 text-xs text-muted">지난 발표·결정 뒤, 시장보다 더 움직인 평균</p>

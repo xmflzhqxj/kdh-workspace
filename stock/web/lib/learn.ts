@@ -187,7 +187,7 @@ async function observe(items: Item[], macro: News[]) {
     trackEarnings(a.events, i, today);
     addRates(a.events, added, country);
     addMajors(a.events, events, country, today);
-    a.events = a.events.filter((e) => !e.date || daysUntil(today, e.date) > -1100); // 3년까지만 둔다
+    a.events = a.events.filter((e) => !e.date || daysUntil(today, e.date) < 1100); // 3년까지만 둔다
     if (!a.open) continue;
     const reasons = [
       i.call?.rule.startsWith("X-") && i.call.rule !== "X-SPIKE" ? i.call.rule : "",

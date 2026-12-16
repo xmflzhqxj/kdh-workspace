@@ -336,7 +336,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
               </p>
             )}
             <Factors list={factors} act={act} growth={view.schedule?.growth} />
-            {s.gauge && <Nearness g={s.gauge} forecast={view.forecast} />}
+            {s.gauge && <Nearness g={s.gauge} forecast={view.forecast} phase={s.phase} />}
             <Reactions r={view.reaction} agent={view.agent} />
             <Ahead forecast={view.forecast} reaction={view.reaction} agent={view.agent} />
             {s.month && <MonthTable month={s.month} />}
