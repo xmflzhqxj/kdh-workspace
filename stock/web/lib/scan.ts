@@ -2,7 +2,8 @@ import { opinion } from "./ai";
 import { headline } from "./brief";
 import { readCalendar } from "./calendar";
 import { db } from "./db";
-import { compose, due, exchangeOf, openToday, type Pending } from "./digest";
+import { exchangeOf, type Pending } from "./digest";
+import { digest } from "./notify";
 import { countryOf, decide, severeNews, shown } from "./engine";
 import { active, readEvents } from "./events";
 import { readSignal } from "./history";
@@ -12,7 +13,6 @@ import { kbSession, type KbSession } from "./kb";
 import { factorsFor, listed, prune } from "./insight";
 import { fetchSeries } from "./market";
 import { fetchNews } from "./news";
-import { sendPush } from "./push";
 import { loadStrategy, type Config } from "./strategy";
 import type { Action, Item, MarketEvent, News, Position, Signal, Snapshot, Trend, Watch } from "./types";
 import { screen } from "./turnaround";
@@ -410,11 +410,8 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
 
   // 11) 푸시: 국내·미국 마감 1시간 전에 한 번씩
   let pending = [...((await db.get<Pending[]>("outbox")) ?? []), ...sent];
-  const now = due();
-  if (now && (await openToday(now.market, now.date)) && (await db.add(`digest:${now.market}:${now.date}`, true)).added) {
-    await sendPush(origin, { ...compose(now.market, pending, items), url: "/" });
-    pending = pending.filter((p) => p.market !== null && p.market !== now.market);
-  }
+  const pushed = await digest(origin, pending, items);
+  if (pushed?.sent) pending = pending.filter((p) => p.market !== null && p.market !== pushed.market);
   await db.set("outbox", pending.slice(-50));
   return { alerts: sent.length, failed: items.filter((i) => i.error).length, total: items.length, kbError };
 }

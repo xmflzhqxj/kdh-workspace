@@ -6,9 +6,11 @@ import type { ReactNode } from "react";
 import type { Usage } from "@/lib/ai";
 import type { Alert, Snapshot, Trade } from "@/lib/types";
 import { ChevronLeft, Spinner } from "../icons";
+import type { PushLog } from "@/lib/notify";
 import { money, monthDay, PhaseBar, registerFace, send, signed, subscribePush, tone, usePush, useTask, when, won } from "../shared";
 
 interface Props {
+  pushes: { market: "KR" | "US"; last: PushLog | null; got: string | null }[];
   snapshot: Snapshot | null;
   alerts: Alert[];
   expiry: { date: string; days: number };
@@ -64,7 +66,7 @@ function Trades({ trades }: { trades: Trade[] }) {
   );
 }
 
-export default function SettingsView({ snapshot, alerts, expiry, passkeyCount, ai, usage, chat }: Props) {
+export default function SettingsView({ pushes, snapshot, alerts, expiry, passkeyCount, ai, usage, chat }: Props) {
   const router = useRouter();
   const task = useTask();
   const push = usePush();
@@ -103,6 +105,23 @@ export default function SettingsView({ snapshot, alerts, expiry, passkeyCount, a
           >
             테스트 알림
           </button>
+          <dl className="num space-y-2 pt-1 text-sm">
+            {pushes.map((p) => (
+              <div key={p.market} className="flex items-start justify-between gap-3">
+                <dt className="shrink-0 font-semibold">{p.market === "KR" ? "국내장" : "미국장"} 알림</dt>
+                <dd className="min-w-0 text-right text-xs leading-5 text-muted">
+                  {p.last ? (
+                    <>
+                      {when(p.last.at)} · {p.last.devices}대 중 {p.last.sent}대 보냄
+                      <span className={`block font-semibold ${p.got ? "text-ink" : "text-muted"}`}>{p.got ? "휴대폰이 받았습니다" : "받았다는 회신이 아직 없습니다"}</span>
+                    </>
+                  ) : (
+                    "다음 알림부터 기록합니다"
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </Card>
 
         {snapshot && (

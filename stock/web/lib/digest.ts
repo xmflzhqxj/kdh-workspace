@@ -60,8 +60,12 @@ export function compose(market: Exchange, pending: Pending[], items: Item[]) {
   const body = lines.slice(0, LINES);
   if (lines.length > LINES) body.push(`외 ${lines.length - LINES}건은 앱에서`);
   const count = [todo("매도") && `매도 ${todo("매도")}`, todo("매수") && `매수 ${todo("매수")}`].filter(Boolean).join(" · ");
-  return { title: `${count || "할 일 없음"} | ${ZONE[market].label} 1시간 전`, body: body.join("\n") || "바뀐 타이밍이 없습니다." };
+  if (!count) body.unshift("오늘은 사거나 팔 종목이 없습니다.");
+  return { title: `${count || "사고팔 것 없음"} | ${ZONE[market].label} 1시간 전`, body: body.join("\n") };
 }
+
+/** 평일 휴장일에도 알림은 간다. 조용하면 알림이 고장 난 것과 구별되지 않는다 */
+export const holiday = (market: Exchange) => ({ title: `휴장 | ${ZONE[market].label}`, body: "오늘은 장이 열리지 않아 사거나 팔 것이 없습니다." });
 
 /** [E-UP] [E-DOWN] 다음 거래일(주말만 건너뜀)에 실적발표가 있는 보유·관심 종목 */
 export function tomorrow(market: Exchange, items: Item[], at = Date.now()) {

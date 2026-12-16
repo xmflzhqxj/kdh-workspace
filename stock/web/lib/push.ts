@@ -12,12 +12,13 @@ export function vapidKeys() {
   return { publicKey: b64url(ecdh.getPublicKey()), privateKey: b64url(priv) };
 }
 
-export async function sendPush(origin: string, msg: { title: string; body: string; url: string }) {
+export async function sendPush(origin: string, msg: { title: string; body: string; url: string; id?: string }) {
   const subs = await db.subs();
-  if (!subs.length) return { devices: 0, sent: 0 };
+  if (!subs.length) return { devices: 0, sent: 0, codes: [] as string[] };
   const { publicKey, privateKey } = vapidKeys();
   webpush.setVapidDetails(origin.startsWith("https:") ? origin : "https://localhost", publicKey, privateKey);
   let sent = 0;
+  const codes: string[] = [];
   await Promise.all(
     subs.map(async (s) => {
       try {
@@ -25,9 +26,10 @@ export async function sendPush(origin: string, msg: { title: string; body: strin
         sent++;
       } catch (e) {
         const status = (e as { statusCode?: number }).statusCode;
+        codes.push(String(status ?? "연결 실패"));
         if (status === 404 || status === 410) await db.deleteSub(s.endpoint).catch(() => {});
       }
     }),
   );
-  return { devices: subs.length, sent };
+  return { devices: subs.length, sent, codes };
 }
