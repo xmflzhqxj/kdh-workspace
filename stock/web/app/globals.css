@@ -77,6 +77,9 @@ html:has([data-splash]:not(.opacity-0)) { overflow: hidden; }
 @keyframes from-left { from { translate: -100vw 0; } }
 @keyframes from-right { from { translate: 100vw 0; } }
 ::view-transition { pointer-events: none; }
+/* 종류를 붙이지 않은 이동에는 화면 전체가 겹쳐 흐려지지 않고 바로 바뀐다 */
+::view-transition-old(root) { display: none; }
+::view-transition-new(root) { animation: none; }
 ::view-transition-old(.nav-forward), ::view-transition-new(.nav-forward),
 ::view-transition-old(.nav-back), ::view-transition-new(.nav-back) { animation-duration: 0.32s; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); animation-fill-mode: both; mix-blend-mode: normal; }
 ::view-transition-old(.nav-forward) { animation-name: to-left; }
