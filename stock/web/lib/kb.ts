@@ -7,9 +7,11 @@ import { db } from "./db";
 import type { Position, Trade } from "./types";
 import type { Ranked } from "./universe";
 
-const READ_ONLY = ["SSQM2952", "SPQM2226", "SSQM2442", "SPQM2205", "IVU10140", "GSS10030", "GSA10170", "IVU10430", "IVA10370"] as const;
+const READ_ONLY = ["SSQM2952", "SPQM2226", "SSQM2442", "SPQM2205", "IVU10140", "GSS10030", "GSA10170", "IVU10430", "IVA10370", "SPQM2103"] as const;
 type Tr = (typeof READ_ONLY)[number];
 type Row = Record<string, string>;
+export interface Pending { symbol: string; name: string; side: "매수" | "매도"; qty: number; price: number | null; at: string }
+export interface Quote { symbol: string; price: number; day: number }
 type Body = Record<string, string | Row[] | undefined>;
 
 const base = () => process.env.KB_API_BASE || "https://developer.kbsec.com:32484";
@@ -18,9 +20,11 @@ const n = (v: unknown) => Number(String(v ?? "").trim()) || 0;
 const s = (v: unknown) => String(v ?? "").trim();
 
 /** 토큰을 발급할 때마다 KB 알림이 오므로 DB 에 저장해 24시간 재사용한다. */
+let memo: { token: string; expiresAt: number } | null = null; // 같은 서버가 살아 있는 동안은 DB 를 다시 읽지 않는다
 export async function kbToken() {
+  if (memo && memo.expiresAt > Date.now() + 60_000) return { ...memo, reused: true };
   const cached = await db.get<{ token: string; expiresAt: number }>("kb_token");
-  if (cached && cached.expiresAt > Date.now() + 60_000) return { ...cached, reused: true };
+  if (cached && cached.expiresAt > Date.now() + 60_000) return { ...(memo = cached), reused: true };
 
   const { KB_APP_KEY, KB_APP_SECRET } = process.env;
   if (!KB_APP_KEY || !KB_APP_SECRET) throw new Error("KB_APP_KEY / KB_APP_SECRET 환경변수가 없습니다.");
@@ -36,11 +40,14 @@ export async function kbToken() {
   if (!token) throw new Error(json?.dataHeader?.processMessage || `KB 토큰 발급 실패 (${res.status})`);
   const value = { token, expiresAt: Date.now() + Number(json.dataBody.expires_in || 86400) * 1000 };
   await db.set("kb_token", value);
-  return { ...value, reused: false };
+  return { ...(memo = value), reused: false };
 }
 
-/** 한 번의 작업 동안 쓰는 연결. 호출은 0.25초 간격으로 하나씩 보낸다. */
-export async function kbSession() {
+/**
+ * 한 번의 작업 동안 쓰는 연결. 호출은 0.25초 간격으로 하나씩 보낸다.
+ * fast: 홈 화면의 실시간 조회용. 간격 없이 동시에 보내고, 재시도 없이 timeout 안에 못 받으면 건너뛴다.
+ */
+export async function kbSession(opts: { fast?: boolean; timeout?: number } = {}) {
   const { token } = await kbToken();
   let count = 0;
   let dead = false; // 두 번 다 응답이 없으면 이 연결의 남은 호출은 바로 그만둔다 (서버 제한 60초)
@@ -48,7 +55,7 @@ export async function kbSession() {
 
   function call(tr: Tr, dataBody: Record<string, string>): Promise<Body> {
     if (!READ_ONLY.includes(tr)) throw new Error(`허용되지 않은 TR: ${tr}`);
-    const run = queue.then(async () => {
+    const run = (opts.fast ? Promise.resolve() : queue).then(async () => {
       if (dead) throw new Error("KB 응답이 없어 이번에는 건너뜁니다");
       count++;
       // KB 응답이 늦거나 끊기면 한 번 더 보낸다 (조회만 하므로 다시 보내도 안전하다)
@@ -58,14 +65,12 @@ export async function kbSession() {
           headers: { "Content-Type": "application/json", appKey: process.env.KB_APP_KEY!, Authorization: `bearer ${token}` },
           body: JSON.stringify({ dataHeader: HEADER, dataBody }),
           cache: "no-store",
-          signal: AbortSignal.timeout(9000),
+          signal: AbortSignal.timeout(opts.timeout ?? 9000),
         });
-      const res = await send()
-        .catch(() => new Promise((r) => setTimeout(r, 700)).then(send))
-        .catch((e) => {
-          dead = true;
-          throw e;
-        });
+      const res = await (opts.fast ? send() : send().catch(() => new Promise((r) => setTimeout(r, 700)).then(send))).catch((e) => {
+        if (!opts.fast) dead = true;
+        throw e;
+      });
       const json = await res.json().catch(() => null);
       // HTTP 200 이어도 processFlag B 는 업무 오류다
       if (!res.ok || !json?.dataBody || json.dataHeader?.processFlag === "B") {
@@ -73,7 +78,7 @@ export async function kbSession() {
       }
       return json.dataBody as Body;
     });
-    queue = run.then(() => new Promise((r) => setTimeout(r, 250)), () => {});
+    if (!opts.fast) queue = run.then(() => new Promise((r) => setTimeout(r, 250)), () => {});
     return run;
   }
 
@@ -118,6 +123,44 @@ export async function kbSession() {
     }
     // 펀드(채권혼합)는 다루지 않는다. 다 판 종목(수량 0)은 보유 목록에서 뺀다
     return list.filter((p) => p.market !== "FUND" && p.qty > 0);
+  }
+
+  /** 아직 체결되지 않은 해외 주문 (소수점 주문은 미국장이 열려야 체결된다). 조회 전용 SPQM2103 */
+  async function pending(): Promise<Pending[]> {
+    const b = await call("SPQM2103", { ccls_clsf: "1", dl_clsf: "0", nxt_key: "", ordr_dt: "" }).catch(() => null);
+    return (rows(b ?? {}, "Record1") ?? [])
+      .filter((r) => s(r.crct_cncl_clsf_nm) === "주문신청" && n(r.ccls_q_p6) < n(r.frgn_ordr_q_p6) && !s(r.rfsl_rsn)) // 상태: 체결·취소완료는 뺀다
+      .map((r) => ({
+        symbol: s(r.is_cd),
+        name: s(r.is_nm),
+        side: s(r.dl_clsf_nm).includes("매도") ? "매도" : "매수",
+        qty: n(r.frgn_ordr_q_p6),
+        price: n(r.frgn_ordr_prc_p6) || null,
+        at: s(r.ordr_ttm),
+      }));
+  }
+
+  const exchOf = new Map<string, string>(); // 거래소를 모르는 미국 종목은 한 번 찾으면 기억한다
+  /** 현재가와 전일 대비 %. 실패한 종목은 빠진다. 국내는 IVU10140, 미국은 GSS10030 */
+  async function quote(t: { symbol: string; market: string; exch?: string }): Promise<Quote | null> {
+    try {
+      if (t.market === "KR") {
+        const q = await call("IVU10140", { excg_clsf: "0", shrt_cd: t.symbol });
+        return n(q.now_prc) > 0 ? { symbol: t.symbol, price: n(q.now_prc), day: n(q.up_dwn_r_p2) } : null;
+      }
+      if (t.market !== "US") return null;
+      for (const exch of [t.exch ?? exchOf.get(t.symbol), "NAS", "NYS", "AMX"].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)) {
+        const q = await call("GSS10030", { krx_cd: exch, is_cd: t.symbol }).catch(() => null);
+        const now = n(q?.now_prc_p4);
+        if (!q || now <= 0) continue;
+        exchOf.set(t.symbol, exch);
+        const before = n(q.bdy_cls_prc_p4);
+        return { symbol: t.symbol, price: now, day: before > 0 ? ((now / before) - 1) * 100 : 0 };
+      }
+    } catch {
+      /* 이 종목은 이번에 건너뛴다 */
+    }
+    return null;
   }
 
   /** 거래소별 시가총액 상위. 뉴욕·나스닥을 합쳐 Top 10 을 만든다. */
@@ -196,7 +239,7 @@ export async function kbSession() {
     count = 0;
   }
 
-  return { positions, ranking, lookup, trades, investors, funds, saveCount };
+  return { positions, pending, quote, ranking, lookup, trades, investors, funds, saveCount };
 }
 
 export type KbSession = Awaited<ReturnType<typeof kbSession>>;

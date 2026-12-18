@@ -4,6 +4,7 @@ import Link, { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MarketEvent, Position, Snapshot, Turnaround, Watch } from "@/lib/types";
+import type { Pending, Quote } from "@/lib/kb";
 import { eventKey } from "@/lib/events";
 import { kindOf } from "@/lib/universe";
 import { daysUntil, listed, md, outlook } from "@/lib/insight";
@@ -11,7 +12,7 @@ import Chat from "./Chat";
 import { RotateCw, Settings as Gear, Spinner } from "./icons";
 import LoadBar, { recordMs } from "./LoadBar";
 import { action, List, order, type View } from "./Row";
-import { Outlook, registerFace, send, signed, subscribePush, Timing, tone, usePush, useTask, when, won } from "./shared";
+import { money, Outlook, registerFace, send, signed, subscribePush, Timing, tone, usePush, useTask, when, won } from "./shared";
 import { appReady } from "./Splash";
 import Tabs from "./Tabs";
 
@@ -23,6 +24,9 @@ interface Props {
   expiry: { date: string; days: number };
   passkeyCount: number;
 }
+
+/** 잔고·현재가를 다시 읽는 간격. KB 는 호출 한도를 알려주지 않아 너무 잦지 않게 둔다 */
+const LIVE_MS = 15000;
 
 /** 같은 회사의 다른 주식은 Top 10 에 있으면 관심에서 숨긴다 */
 const TWINS: Record<string, string> = { GOOG: "GOOGL", GOOGL: "GOOG" };
@@ -96,6 +100,26 @@ function Turnarounds({ list }: { list: Turnaround[] }) {
         ))}
       </div>
     </details>
+  );
+}
+
+/** 접수는 됐지만 아직 체결되지 않은 주문. 소수점 주문은 미국장이 열려야 체결돼서 그 전에는 잔고에 없다 */
+function PendingOrders({ list }: { list: Pending[] }) {
+  if (!list.length) return null;
+  const time = (t: string) => (t.length >= 4 ? `${t.slice(0, 2)}:${t.slice(2, 4)}` : "");
+  return (
+    <section className="panel mt-3 px-4 py-3" aria-labelledby="pending">
+      <h2 id="pending" className="text-sm font-bold">체결 대기 주문 <span className="num text-muted">{list.length}</span></h2>
+      <ul className="mt-1 divide-y divide-line">
+        {list.map((o, i) => (
+          <li key={`${o.symbol}-${o.at}-${i}`} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+            <span className="min-w-0 truncate"><b>{o.name}</b> <span className={o.side === "매수" ? "text-up" : "text-down"}>{o.side}</span></span>
+            <span className="num shrink-0 text-xs text-muted">{o.qty.toLocaleString("ko-KR", { maximumFractionDigits: 6 })}주{o.price ? ` · ${money(o.price, "US")}` : ""}{time(o.at) && ` · ${time(o.at)} 접수`}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs leading-5 text-muted">체결되면 내 주식에 나타납니다. 미국 주식은 미국장이 열려야 체결됩니다.</p>
+    </section>
   );
 }
 
@@ -221,17 +245,28 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
   // 대기 화면은 KB 잔고를 새로 읽을 때까지 기다린다. 저장해 둔 값은 읽는 동안 못 기다리는 경우의 대비일 뿐이다
   const [account, setAccount] = useState<Props["account"]>(saved);
   const [kbFresh, setKbFresh] = useState(false); // 이 화면에서 KB 잔고를 새로 읽었는가
+  const [quotes, setQuotes] = useState<Record<string, Quote>>({}); // 화면에 있는 종목의 현재가 (KB 실시간)
+  const [pending, setPending] = useState<Pending[]>([]); // 접수됐지만 체결 전인 주문
+  // 서버에 알려 줄 종목: 지금 보유로 보이는 것(다 팔렸는지 알아보려고)과 현재가를 읽을 것. 아래에서 매번 채운다
+  const sent = useRef<{ held: unknown[]; track: unknown[] }>({ held: [], track: [] });
+  const loading = useRef(false);
+  /** KB 에서 잔고·체결 전 주문·현재가를 한꺼번에 읽는다 (서버가 동시에 보내 1초 안에 끝난다) */
   const loadPositions = useCallback(async () => {
+    if (loading.current) return null;
+    loading.current = true;
     try {
-      const r = await send("/api/positions");
-      setAccount(r);
+      const r = await send("/api/live", sent.current, "POST", 8000);
+      setAccount({ positions: r.positions, live: r.live });
+      setQuotes(Object.fromEntries((r.quotes as Quote[]).map((q) => [q.symbol, q])));
+      setPending(r.pending);
       setKbFresh(true);
       if (r.moved) router.refresh(); // 다 판 종목이 관심으로 옮겨졌다
       return r.positions as Position[];
     } catch (e) {
-      setAccount((a) => ({ ...a, live: null, error: (e as Error).message }));
+      setAccount((a) => ({ ...a, error: (e as Error).message }));
       return null;
     } finally {
+      loading.current = false;
       appReady(); // 읽었든 못 읽었든 결과(또는 못 읽었다는 안내)가 정해졌으니 대기 화면을 걷는다
     }
   }, [router]);
@@ -328,15 +363,20 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     };
   }, [refresh]);
 
-  // 화면을 보고 있는 동안 1분마다, 그리고 다시 돌아왔을 때
+  // 화면을 보고 있는 동안 잔고·현재가는 15초마다, 새 버전은 1분마다, 그리고 다시 돌아왔을 때 바로
   useEffect(() => {
+    let last = 0;
     const tick = () => {
       if (document.visibilityState !== "visible") return;
       loadPositions();
-      check();
+      if (Date.now() - last >= 60000) {
+        last = Date.now();
+        check();
+      }
     };
     check();
-    const timer = setInterval(tick, 60000);
+    last = Date.now();
+    const timer = setInterval(tick, LIVE_MS);
     document.addEventListener("visibilitychange", tick);
     return () => {
       clearInterval(timer);
@@ -347,12 +387,14 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
   const bySymbol = new Map(snapshot?.items?.map((i) => [i.symbol, i]));
   const merge = (p: Position, extra: { rank?: number; group?: string } = {}): View => {
     const i = bySymbol.get(p.symbol);
-    const signal = i?.signal?.weeks ? i.signal : null;
+    const q = quotes[p.symbol];
+    // 분석에 든 현재가·전일 대비는 분석한 때의 값이다. KB 에서 방금 읽은 값이 있으면 그것으로 바꾼다
+    const signal = i?.signal?.weeks ? (q ? { ...i.signal, price: q.price, day: q.day } : i.signal) : null;
     return {
       ...p,
       ...extra,
       kind: kindOf(p.name),
-      price: p.price ?? signal?.price ?? null,
+      price: p.price ?? q?.price ?? signal?.price ?? null,
       signal,
       call: signal ? i?.call : null,
       trend: p.qty > 0 ? i?.trend : undefined,
@@ -373,6 +415,10 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
 
   const owned = account.positions.map((p) => merge(p)).sort((a, b) => order(a) - order(b) || b.valueKrw - a.valueKrw);
   const mine = new Set(owned.map((v) => v.symbol));
+  sent.current = {
+    held: owned.map((v) => ({ symbol: v.symbol, name: v.name, market: v.market, exch: v.exch })),
+    track: [...new Map([...owned, ...top.map((w) => ({ ...w, qty: 0 })), ...watch.map((w) => ({ ...w, qty: 0 }))].map((x) => [x.symbol, { symbol: x.symbol, market: x.market, exch: x.exch }])).values()],
+  };
   const topSymbols = new Set(top.map((w) => w.symbol));
   const topList = top.map((w, i) => {
     const held = owned.find((o) => o.symbol === w.symbol);
@@ -472,6 +518,8 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
           {cost > 0 && <span className={`ml-2 text-sm ${tone(value - cost)}`}>{value >= cost ? "+" : ""}{won(value - cost)} ({signed((value / cost - 1) * 100, 1)})</span>}
         </p>
       </section>
+
+      <PendingOrders list={pending} />
 
       {todo.length > 0 && (
         <section className="mt-3" aria-label="지금 볼 것">

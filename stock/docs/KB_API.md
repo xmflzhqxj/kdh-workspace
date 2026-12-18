@@ -24,6 +24,7 @@
 |---|---|---|---|
 | SSQM2952 | 전체 잔고 (국내·해외·펀드) | `excg_mktpr_ccd:"A"` | `Record1[]`: `is_cd`, `is_nm`, `clsf`, `hld_q_p6`, `byng_avr_prc`, `now_prc`, `val_amt`, `byng_amt` |
 | SPQM2226 | 해외 잔고 | `std_crncy_f:"1"`, `exch_r_aplc_f:"1"`, `fee_clsf:"0"`, `cn_f:""`, `nxt_key:""`, `mktpr_aplc_clsf:""` | `Record2[]`: `is_cd`, `mkt_clsf`(NAS/NYS/AMX), `byng_avr_prc_p4`, `now_prc_p4` |
+| SPQM2103 | 해외 주문 내역 (체결 전 주문 확인) | `ccls_clsf:"1"`, `dl_clsf:"0"`, `nxt_key:""`, `ordr_dt:""` | `Record1[]`: `crct_cncl_clsf_nm`(주문신청=체결 전, 체결, 취소완료), `frgn_ordr_q_p6`, `ccls_q_p6`, `frgn_ordr_prc_p6`, `ordr_ttm` |
 | SSQM2442 | 국내 매매 내역 | `inq_strt_dt`, `inq_end_dt`, `nxt_key:""`, `is_cd:""` | `Record1[]`: `trd_dt`, `trd_dl_ccd`(01 매도, 02 매수), `ccls_uprc`, `rlztn_pl` |
 | SPQM2205 | 해외 매매 내역 | `strt_ordr_dt`, `end_ordr_dt`, `trd_clsf:"99"`, `stnd_is_cd:""`, `krw_unty_mgn_rqst_f:"0"`, `dl_clsf:"0"`, `nxt_key:""` | `Record1[]`: `ordr_dt`, `shrt_is_nm`, `trd_clsf_nm`, `stmt_q_p6`, `frgn_stmt_prc_p6` |
 | IVU10140 | 국내 현재가 | `excg_clsf:"0"`, `shrt_cd` | `is_nm`, `now_prc`, `up_dwn_r_p2` |
@@ -37,6 +38,10 @@
 [KB_API_LIST.md](KB_API_LIST.md) 에 따로 정리했다.
 
 ## 알아 둘 점
+
+- 잔고(SSQM2952)의 수량은 `ec_q`(체결 기준)로 읽는다. `hld_q`(결제 기준)는 방금 산 주식이 0, 방금 판 주식이 그대로다. 소수점 보유분은 `*_p6`.
+- 소수점 주문은 미국장이 열려야 체결된다. 그 전에는 잔고에 없고 SPQM2103 에만 "주문신청"으로 보인다.
+- 호출 하나는 0.1초 안팎이고 30개를 동시에 보내도 0.2초 안에 끝난다(서버가 서울 icn1). 홈의 실시간 조회(`api/live`)는 동시에 보낸다.
 
 - 국내 잔고의 `is_cd` 는 앞에 `A` 가 붙는다.
 - 관심 종목 API 는 없다. 관심 종목은 앱 DB 에 저장한다.

@@ -9,7 +9,7 @@ import SlidePage from "./SlidePage";
 
 export const dynamic = "force-dynamic";
 
-/** 저장해 둔 값으로 바로 그린다. KB 잔고는 화면이 뜬 뒤에 새로 읽는다 (api/positions). */
+/** 저장해 둔 값으로 바로 그린다. KB 잔고·현재가는 화면이 뜬 뒤에 새로 읽는다 (api/live). */
 export default async function Page() {
   const [live, saved, snapshot, watch, top, expiry, keys, learned, react, agents] = await Promise.all([
     db.get<{ positions: Position[]; at: string }>("live"),

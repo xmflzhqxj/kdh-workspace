@@ -38,8 +38,8 @@ export function Bones({ label, widths = ["w-full", "w-5/6", "w-2/3"] }: { label:
   );
 }
 
-export async function send(url: string, body?: unknown, method = "POST") {
-  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+export async function send(url: string, body?: unknown, method = "POST", timeout?: number) {
+  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, signal: timeout ? AbortSignal.timeout(timeout) : undefined });
   const json = await res.json().catch(() => ({}));
   if (res.status === 401) location.href = "/login";
   if (!res.ok) throw new Error(json.error || `요청 실패 (${res.status})`);
