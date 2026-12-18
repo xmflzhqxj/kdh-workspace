@@ -83,13 +83,20 @@ export async function kbSession() {
   async function positions(): Promise<Position[]> {
     const balance = rows(await call("SSQM2952", { excg_mktpr_ccd: "A" }), "Record1");
     if (!balance) throw new Error("KB 잔고 응답에 목록이 없습니다.");
+    // 수량은 "체결 기준"(ec_q)으로 읽는다. 결제 기준(hld_q)은 산 직후에 0, 판 직후에도 그대로라서
+    // 방금 산 주식이 없는 것으로, 방금 판 주식이 아직 있는 것으로 보인다. 소수점 보유분은 *_p6 에 온다.
+    const qtyOf = (whole: unknown, part: unknown) => {
+      const w = n(whole);
+      const f = n(part);
+      return f >= w ? f : w + f; // *_p6 가 전체 수량이든 소수 부분이든 맞게 읽는다
+    };
     const list: Position[] = balance.map((r) => {
       const market = s(r.clsf).includes("펀드") ? "FUND" : s(r.clsf).includes("외화") ? "US" : "KR";
       return {
         symbol: s(r.is_cd).replace(/^A(?=[0-9A-Z]{6}$)/, ""),
         name: s(r.is_nm),
         market,
-        qty: n(r.hld_q_p6) || n(r.hld_q),
+        qty: qtyOf(r.ec_q, r.ec_q_p6),
         avgPrice: n(r.byng_avr_prc) || null,
         price: n(r.now_prc) || null,
         valueKrw: n(r.val_amt),
@@ -109,7 +116,8 @@ export async function kbSession() {
         p.avgPrice = n(r.byng_avr_prc_p4) || p.avgPrice;
       }
     }
-    return list.filter((p) => p.market !== "FUND"); // 펀드(채권혼합)는 다루지 않는다
+    // 펀드(채권혼합)는 다루지 않는다. 다 판 종목(수량 0)은 보유 목록에서 뺀다
+    return list.filter((p) => p.market !== "FUND" && p.qty > 0);
   }
 
   /** 거래소별 시가총액 상위. 뉴욕·나스닥을 합쳐 Top 10 을 만든다. */

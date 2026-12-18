@@ -7,7 +7,8 @@ import { estimate, expectedMs, recordMs } from "./LoadBar";
 /**
  * 앱을 켤 때의 대기 화면. 네이티브 앱의 부트스플래시 방식(expo-splash-screen 의 preventAutoHide → hide):
  * 첫 HTML 부터 덮고 있다가 "준비됐다"는 신호(appReady)를 받으면 진행률을 100%로 채우고 걷힌다.
- * 저장해 둔 값이 그려지면 준비된 것이다. KB 잔고는 홈에서 이어서 가져온다 (1초 안에 열기).
+ * 홈이 KB 증권에서 잔고를 새로 읽어 와야 준비된 것이다. 저장해 둔 묵은 값을 신뢰하고 열지 않는다.
+ * 너무 오래 걸리면 "저장된 값으로 바로 보기"로 건너뛸 수 있고, 그때 홈은 묵은 값임을 밝힌다.
  * layout 에 있어 화면이 바뀌어도 다시 뜨지 않고, 첫 화면(/)으로 앱을 켤 때만 보인다.
  */
 const CAP = 70000; // 앱 코드가 신호를 못 보내도 화면을 가리지 않는다
@@ -64,7 +65,7 @@ export default function Splash() {
     const meta = document.querySelector('meta[name="theme-color"]');
     const color = meta?.getAttribute("content");
     meta?.setAttribute("content", PAPER);
-    const expected = expectedMs("open", 1000);
+    const expected = expectedMs("live", 3000);
     let over = false;
     let hide: ReturnType<typeof setTimeout>;
     finish.current = () => {
@@ -72,7 +73,7 @@ export default function Splash() {
       over = true;
       clearInterval(timer);
       listeners.delete(finish.current);
-      if (ready) recordMs("open", since());
+      if (ready) recordMs("live", since());
       sessionStorage.removeItem("launch");
       setState((s) => (s === "gone" ? s : "done"));
       // 100%를 잠깐 보이고 걷는다
@@ -102,7 +103,7 @@ export default function Splash() {
   const done = state === "done";
   const percent = done ? 100 : Math.round((now?.value ?? 0) * 100);
   const slow = !done && !!now && now.elapsed > now.expected + 3000;
-  const status = done ? "다 됐습니다" : slow ? "평소보다 오래 걸리고 있어요" : "앱을 여는 중";
+  const status = done ? "다 됐습니다" : slow ? "평소보다 오래 걸리고 있어요" : "KB증권에서 내 잔고를 가져오는 중";
 
   return (
     <div

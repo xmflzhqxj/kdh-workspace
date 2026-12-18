@@ -17,6 +17,7 @@ import { fetchSeries } from "./market";
 import { fetchNews } from "./news";
 import { loadStrategy, type Config } from "./strategy";
 import type { Action, Item, MarketEvent, News, Position, Signal, Snapshot, Trend, Watch } from "./types";
+import { moveSold } from "./sold";
 import { screen } from "./turnaround";
 import { isCompany, kindOf, top10 } from "./universe";
 
@@ -103,11 +104,8 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   // 2) 관심 종목. 다 판 종목은 관심으로 옮겨 매수 타이밍을 계속 본다.
   let watch = (await db.get<Watch[]>("watch")) ?? [];
   if (!kbError) {
-    const sold = cached.filter((o) => o.market !== "FUND" && !has(o.symbol) && !watch.some((w) => w.symbol === o.symbol));
-    if (sold.length) {
-      watch = [...watch, ...sold.map((p): Watch => ({ symbol: p.symbol, name: p.name, market: p.market as Watch["market"], exch: p.exch }))];
-      await db.set("watch", watch);
-    }
+    const live = await db.get<{ positions: Position[] }>("live"); // 홈에서 마지막으로 읽은 잔고에만 있던 종목도 챙긴다
+    watch = (await moveSold(positions, [cached, live?.positions])) ?? watch;
   }
 
   // 3) 미국 시가총액 Top 10 은 하루 한 번

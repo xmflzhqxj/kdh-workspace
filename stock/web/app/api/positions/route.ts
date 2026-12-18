@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { kbSession } from "@/lib/kb";
+import { moveSold } from "@/lib/sold";
+import type { Position } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -13,8 +15,10 @@ export async function POST() {
     const kb = await kbSession();
     const positions = await kb.positions();
     const live = new Date().toISOString();
-    await Promise.all([db.set("live", { positions, at: live }), kb.saveCount()]);
-    return NextResponse.json({ positions, live });
+    // 직전에 알던 보유와 비교해, 그 사이 다 판 종목은 관심으로 옮긴다
+    const [prevLive, saved] = await Promise.all([db.get<{ positions: Position[] }>("live"), db.get<Position[]>("positions")]);
+    const [moved] = await Promise.all([moveSold(positions, [saved, prevLive?.positions]), db.set("live", { positions, at: live }), kb.saveCount()]);
+    return NextResponse.json({ positions, live, moved: !!moved });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
   }

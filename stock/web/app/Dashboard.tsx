@@ -218,20 +218,30 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
   const [group, setGroup] = useState("");
   const reload = useCallback(() => router.refresh(), [router]);
 
-  // 화면은 저장해 둔 값으로 먼저 뜨고, KB 잔고를 새로 읽어 바꾼다
+  // 대기 화면은 KB 잔고를 새로 읽을 때까지 기다린다. 저장해 둔 값은 읽는 동안 못 기다리는 경우의 대비일 뿐이다
   const [account, setAccount] = useState<Props["account"]>(saved);
+  const [kbFresh, setKbFresh] = useState(false); // 이 화면에서 KB 잔고를 새로 읽었는가
   const loadPositions = useCallback(async () => {
     try {
-      setAccount(await send("/api/positions"));
+      const r = await send("/api/positions");
+      setAccount(r);
+      setKbFresh(true);
+      if (r.moved) router.refresh(); // 다 판 종목이 관심으로 옮겨졌다
+      return r.positions as Position[];
     } catch (e) {
       setAccount((a) => ({ ...a, live: null, error: (e as Error).message }));
+      return null;
+    } finally {
+      appReady(); // 읽었든 못 읽었든 결과(또는 못 읽었다는 안내)가 정해졌으니 대기 화면을 걷는다
     }
-  }, []);
+  }, [router]);
 
   // 분석 시각이나 빌드가 달라졌는지만 가볍게 묻는다
   const [stale, setStale] = useState("");
   const seen = useRef(snapshot?.scannedAt);
   seen.current = snapshot?.scannedAt;
+  const analyzed = useRef(new Set<string>()); // 분석이 끝난 종목
+  analyzed.current = new Set(snapshot?.items?.filter((i) => i.signal?.weeks).map((i) => i.symbol));
   const check = useCallback(async () => {
     const json = await fetch("/api/version", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     // 빌드 시각(ISO)이라 글자 비교로 앞뒤를 알 수 있다
@@ -268,15 +278,14 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     busy.current = false;
   }, [check, loadPositions, router]);
 
-  // 대기 화면은 저장해 둔 값이 그려지면 바로 걷는다. KB 잔고와 새 분석은 홈이 뜬 뒤에 이어서 가져온다
+  // 대기 화면은 KB 잔고를 새로 읽은 뒤에 걷는다 (loadPositions 가 걷는다). 새로 산 종목처럼 분석에 없는 것이 있으면 이어서 분석한다
   const [syncing, setSyncing] = useState(true);
   useEffect(() => {
-    appReady();
-    let first: Promise<void>;
+    let first: Promise<unknown>;
     if (sessionStorage.getItem("scanAfter")) {
       sessionStorage.removeItem("scanAfter");
       first = refresh();
-    } else first = loadPositions();
+    } else first = loadPositions().then((list) => (list?.some((p) => !analyzed.current.has(p.symbol)) ? refresh() : undefined));
     first.finally(() => setSyncing(false));
   }, [loadPositions, refresh]);
 
@@ -442,7 +451,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
           </button>
         </div>
       </header>
-      <p className="num mt-0.5 flex items-center gap-1 text-xs text-muted">{syncing && <Spinner />}{account.live ? `KB ${when(account.live)}` : account.error ? "KB 잔고 못 읽음" : "KB 확인 중"}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
+      <p className="num mt-0.5 flex items-center gap-1 text-xs text-muted">{(syncing || !kbFresh) && !account.error && <Spinner />}{account.error ? "KB 잔고 못 읽음" : !kbFresh ? (account.live ? `KB 확인 중 · 마지막 ${when(account.live)}` : "KB 확인 중") : `KB ${when(account.live!)}`}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
 
       {refreshing && <div className="mt-2"><LoadBar kind="scan" label="차트·뉴스를 새로 분석하는 중" fallback={15000} /></div>}
       {(scanError || task.message) && !task.busy && <p role="alert" className="mt-3 rounded-xl bg-up-soft px-4 py-3 text-sm text-up">{scanError || task.message}</p>}
