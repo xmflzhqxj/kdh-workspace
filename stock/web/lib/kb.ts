@@ -129,12 +129,13 @@ export async function kbSession(opts: { fast?: boolean; timeout?: number } = {})
   async function pending(): Promise<Pending[]> {
     const b = await call("SPQM2103", { ccls_clsf: "1", dl_clsf: "0", nxt_key: "", ordr_dt: "" }).catch(() => null);
     return (rows(b ?? {}, "Record1") ?? [])
-      .filter((r) => s(r.crct_cncl_clsf_nm) === "주문신청" && n(r.ccls_q_p6) < n(r.frgn_ordr_q_p6) && !s(r.rfsl_rsn)) // 상태: 체결·취소완료는 뺀다
+      // 상태가 "주문신청"이어도 취소한 주문은 상태가 그대로라서, 지금 살아 있는 수량(frgn_cncl_ordr_q_p6)이 있는 것만 남긴다
+      .filter((r) => s(r.crct_cncl_clsf_nm) === "주문신청" && n(r.frgn_cncl_ordr_q_p6) > 0 && !s(r.rfsl_rsn))
       .map((r) => ({
         symbol: s(r.is_cd),
         name: s(r.is_nm),
         side: s(r.dl_clsf_nm).includes("매도") ? "매도" : "매수",
-        qty: n(r.frgn_ordr_q_p6),
+        qty: n(r.frgn_cncl_ordr_q_p6),
         price: n(r.frgn_ordr_prc_p6) || null,
         at: s(r.ordr_ttm),
       }));
