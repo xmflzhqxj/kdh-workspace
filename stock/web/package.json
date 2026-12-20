@@ -13,6 +13,7 @@
     "@simplewebauthn/server": "^14.2.0",
     "@supabase/supabase-js": "^2.119.2",
     "embla-carousel-react": "^8.6.0",
+    "liquid-glass-js": "^0.1.0",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",

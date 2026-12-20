@@ -7,26 +7,27 @@ export default function Loading() {
   return (
     <SlidePage>
     <main className="mx-auto max-w-2xl px-4 pb-16" aria-busy="true">
-      <header className="-mx-4 flex items-center gap-1 px-2 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <header className="ios-bar -mx-4 flex items-center gap-1 px-2 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <span aria-hidden="true" className="flex h-11 w-11 items-center justify-center rounded-full"><ChevronLeft /></span>
         <h1 className="text-xl font-bold">설정</h1>
       </header>
-      <div className="space-y-3">
-        <div className="panel min-h-16 space-y-2 px-4 py-3">
-          <div className={`${bar} h-4 w-24`} />
-          <div className={`${bar} h-3.5 w-48`} />
+      <div className="space-y-6 pt-2">
+        <div className="ios-group">
+          <div className="ios-row min-h-16"><div className={`${bar} h-4 w-24`} /></div>
         </div>
-        <div className="panel space-y-3 p-4">
-          <div className={`${bar} h-4 w-28`} />
-          <div className={`${bar} h-3 w-full`} />
-          <div className="h-12 rounded-xl bg-soft" />
-          <div className="h-12 rounded-xl bg-soft" />
-          <div className="h-12 rounded-xl bg-soft" />
-        </div>
-        <div className="panel space-y-3 p-4">
-          <div className={`${bar} h-4 w-20`} />
-          {["w-full", "w-full", "w-2/3"].map((w, i) => <div key={i} className={`${bar} h-3.5 ${w}`} />)}
-        </div>
+        {[3, 2, 3].map((n, g) => (
+          <div key={g}>
+            <div className="ios-head"><div className={`${bar} h-3 w-20`} /></div>
+            <div className={`ios-group${g === 0 ? " icons" : ""}`}>
+              {Array.from({ length: n }, (_, i) => (
+                <div key={i} className="ios-row">
+                  {g === 0 && <span className="ios-icon !bg-line" />}
+                  <div className={`${bar} h-3.5 flex-1`} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
     </main>
     </SlidePage>

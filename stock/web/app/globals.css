@@ -96,3 +96,27 @@ details[open] > :not(summary) { animation: unfold 0.22s cubic-bezier(0.23, 1, 0.
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   details[open] > :not(summary) { animation-name: unfold-fade; }
 }
+
+/* 아이폰 설정 앱처럼 묶인 목록 (UI_UX.md 17). 두 앱(stock/web, money/moneybook)이 같은 값을 쓴다 */
+.ios-head { padding: 0 16px 6px; font-size: 13px; line-height: 1.4; color: #626267; }
+.ios-foot { padding: 8px 16px 0; font-size: 12.5px; line-height: 1.5; color: #626267; }
+.ios-group { background: #f5f5f7; border-radius: 20px; overflow: hidden; }
+.ios-group > * { position: relative; }
+/* 줄 사이 가는 선: 왼쪽 16px 을 비우고 오른쪽 끝까지 (아이콘이 있으면 58px) */
+.ios-group > * + *::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 0.5px; background: #d1d1d6; pointer-events: none; }
+.ios-group.icons > * + *::before { left: 58px; }
+.ios-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 16px; font-size: 16px; line-height: 1.35; text-align: left; color: #1d1d1f; }
+.ios-row:active, button.ios-row:active:not(:disabled), a.ios-row:active { transform: none; } /* 목록 줄은 줄어들지 않고 회색으로만 눌린다 */
+.ios-row.center { justify-content: center; font-weight: 600; }
+.ios-row.danger { color: #d70015; }
+.ios-label { flex: 1; min-width: 0; }
+.ios-sub { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.45; color: #626267; }
+.ios-value { flex: none; max-width: 60%; font-size: 15px; line-height: 1.4; text-align: right; color: #626267; }
+.ios-chev { flex: none; width: 8px; height: 8px; margin: 0 2px 0 -2px; border-top: 2px solid #c7c7cc; border-right: 2px solid #c7c7cc; border-radius: 1px; transform: rotate(45deg); transition: transform 0.22s cubic-bezier(0.23, 1, 0.32, 1); }
+details[open] > summary .ios-chev { transform: rotate(135deg); }
+.ios-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: #1d1d1f; color: #fff; }
+.ios-icon svg { width: 18px; height: 18px; }
+.ios-pad { padding: 4px 16px 16px; }
+/* 위쪽에 고정된 바: 아이폰의 반투명 막. 아래 내용이 비치되 글자 대비는 유지 */
+.ios-bar { background: rgb(255 255 255 / 82%); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .ios-bar { background: #fff; } }
