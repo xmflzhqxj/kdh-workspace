@@ -7,6 +7,20 @@ import { PhaseBar, Timing } from "./PhaseBar";
 
 export { PhaseBar, Timing };
 
+/**
+ * 실시간으로 바뀌는 숫자 (UI_UX.md 9장·부록 페이드). 값이 바뀌면 새 값이 0.45초 동안 흐리게 떠올라
+ * "방금 새로 읽은 값"임을 알린다. 처음 그릴 때와 같은 값을 다시 받을 때는 아무 일도 없다.
+ */
+export function Live({ children }: { children: string }) {
+  const [seen, setSeen] = useState(children);
+  const [n, setN] = useState(0);
+  if (seen !== children) {
+    setSeen(children);
+    setN(n + 1);
+  }
+  return <span key={n} className={n ? "live-swap" : undefined}>{children}</span>;
+}
+
 export const won = (v: number) => `${Math.round(v).toLocaleString("ko-KR")}원`;
 export const money = (v: number, market: string) =>
   market === "US" ? `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : market === "JP" ? `¥${Math.round(v).toLocaleString("ja-JP")}` : won(v);

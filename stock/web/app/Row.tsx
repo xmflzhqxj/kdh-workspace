@@ -4,7 +4,7 @@ import { useState } from "react";
 import { stayed } from "@/lib/brief";
 import { shown } from "@/lib/engine";
 import type { Item, Month, News, Position, Holders, Signal } from "@/lib/types";
-import { money, monthDay, Outlook, PhaseBar, send, signed, Timing, tone, when, won, Bones } from "./shared";
+import { Live, money, monthDay, Outlook, PhaseBar, send, signed, Timing, tone, when, won, Bones } from "./shared";
 import History from "./History";
 import WeekCompare from "./WeekCompare";
 import { daysUntil, md } from "@/lib/insight";
@@ -340,8 +340,8 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
           </span>
           {!owned && (
             <span className="num block truncate text-xs text-muted">
-              {price == null ? (view.error ? "시세 조회 실패" : "분석 전") : money(price, view.market)}
-              {s && <span className={`ml-1.5 ${tone(s.day)}`}>{signed(s.day)}</span>}
+              {price == null ? (view.error ? "시세 조회 실패" : "분석 전") : <Live>{money(price, view.market)}</Live>}
+              {s && <span className={`ml-1.5 ${tone(s.day)}`}><Live>{signed(s.day)}</Live></span>}
             </span>
           )}
           {left != null && left >= 0 && left <= 45 && (
@@ -370,13 +370,13 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
           <span className="num flex basis-full flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-xl bg-soft px-3 py-2">
             <span>
               <span className="block text-xs text-muted">1주 현재가</span>
-              <span className="block text-[1.0625rem] font-semibold leading-6">{price == null ? "-" : money(price, view.market)}</span>
-              {s && <span className={`block text-xs ${tone(s.day)}`}>전일 {signed(s.day)}</span>}
+              <span className="block text-[1.0625rem] font-semibold leading-6">{price == null ? "-" : <Live>{money(price, view.market)}</Live>}</span>
+              {s && <span className={`block text-xs ${tone(s.day)}`}>전일 <Live>{signed(s.day)}</Live></span>}
             </span>
             <span className="ml-auto text-right">
               <span className="block text-xs text-muted">내 주식 {qty}주 평가</span>
-              <span className="block text-[1.0625rem] font-bold leading-6">{won(view.valueKrw)}</span>
-              {pnl != null && <span className={`block text-xs font-semibold ${tone(gain)}`}>{gain > 0 ? "+" : ""}{won(gain)} ({signed(pnl, 1)})</span>}
+              <span className="block text-[1.0625rem] font-bold leading-6"><Live>{won(view.valueKrw)}</Live></span>
+              {pnl != null && <span className={`block text-xs font-semibold ${tone(gain)}`}><Live>{`${gain > 0 ? "+" : ""}${won(gain)} (${signed(pnl, 1)})`}</Live></span>}
             </span>
           </span>
         )}
@@ -426,8 +426,8 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
         )}
         {price != null && (
           <p className="num text-2xl font-bold">
-            {money(price, view.market)}
-            {s && <span className={`ml-2 text-sm ${tone(s.day)}`}>전일 대비 {signed(s.day)}</span>}
+            <Live>{money(price, view.market)}</Live>
+            {s && <span className={`ml-2 text-sm ${tone(s.day)}`}>전일 대비 <Live>{signed(s.day)}</Live></span>}
           </p>
         )}
         {s && week && (

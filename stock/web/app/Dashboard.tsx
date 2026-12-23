@@ -12,7 +12,7 @@ import Chat from "./Chat";
 import { RotateCw, Settings as Gear, Spinner } from "./icons";
 import LoadBar, { recordMs } from "./LoadBar";
 import { action, List, order, type View } from "./Row";
-import { money, Outlook, registerFace, send, signed, subscribePush, Timing, tone, usePush, useTask, when, won } from "./shared";
+import { Live, money, Outlook, registerFace, send, signed, subscribePush, Timing, tone, usePush, useTask, when, won } from "./shared";
 import { appReady, markSeen } from "./Splash";
 import Tabs from "./Tabs";
 import { SECTIONS } from "@/lib/sections";
@@ -559,8 +559,8 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
 
       <section className="mt-4" aria-label="총 평가금액">
         <p className="num text-3xl font-bold">
-          {owned.length ? won(value) : "-"}
-          {cost > 0 && <span className={`ml-2 text-sm ${tone(value - cost)}`}>{value >= cost ? "+" : ""}{won(value - cost)} ({signed((value / cost - 1) * 100, 1)})</span>}
+          {owned.length ? <Live>{won(value)}</Live> : "-"}
+          {cost > 0 && <span className={`ml-2 text-sm ${tone(value - cost)}`}><Live>{`${value >= cost ? "+" : ""}${won(value - cost)} (${signed((value / cost - 1) * 100, 1)})`}</Live></span>}
         </p>
       </section>
 
