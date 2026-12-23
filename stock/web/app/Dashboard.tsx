@@ -287,11 +287,21 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     return newer;
   }, [router]);
 
-  // 새로고침: 새 버전이면 앱을 다시 불러온다. 아니면 잔고를 먼저 바꾸고, 분석은 화면을 쓰는 동안 뒤에서 한다
+  // 새로고침: 새 버전이면 앱을 다시 불러온다. 아니면 잔고를 먼저 바꾸고, 분석은 화면을 쓰는 동안 뒤에서 한다.
+  // 이미 기다리고 있는 일(앱을 켜며 읽는 중)이 있거나 분석이 방금 끝났으면 같은 일을 또 하며 막대를 다시 보이지 않는다
   const [refreshing, setRefreshing] = useState(false);
+  const [scanning, setScanning] = useState(false); // 분석 막대는 실제로 분석을 돌릴 때만
   const busy = useRef(false);
+  const startup = useRef<Promise<unknown> | null>(null); // 앱을 켤 때 하는 읽기·분석
+  const lastScan = useRef(0);
   const [scanError, setScanError] = useState("");
-  const refresh = useCallback(async () => {
+  const run = useCallback(async (force: boolean) => {
+    if (!force && startup.current) {
+      setRefreshing(true); // 켜면서 읽는 중이면 새로 시작하지 않고 그 결과를 같이 기다린다
+      await startup.current;
+      setRefreshing(false);
+      return;
+    }
     if (busy.current) return;
     busy.current = true;
     setRefreshing(true);
@@ -300,19 +310,32 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       sessionStorage.setItem("scanAfter", "1");
       return location.reload();
     }
-    const from = performance.now();
-    const positions = loadPositions();
     try {
-      await send("/api/scan");
-      recordMs("scan", performance.now() - from);
-      router.refresh();
-    } catch (e) {
-      setScanError((e as Error).message);
+      const age = Date.now() - Math.max(lastScan.current, Date.parse(seen.current ?? "") || 0);
+      if (!force && age < 5 * 60e3) {
+        await loadPositions(); // 분석이 5분 안에 있었으면 잔고만 새로 읽는다
+        router.refresh();
+      } else {
+        const from = performance.now();
+        const positions = loadPositions();
+        setScanning(true);
+        try {
+          await send("/api/scan");
+          lastScan.current = Date.now();
+          recordMs("scan", performance.now() - from);
+          router.refresh();
+        } catch (e) {
+          setScanError((e as Error).message);
+        }
+        await positions;
+      }
+    } finally {
+      setScanning(false);
+      setRefreshing(false);
+      busy.current = false;
     }
-    await positions;
-    setRefreshing(false);
-    busy.current = false;
   }, [check, loadPositions, router]);
+  const refresh = useCallback(() => run(false), [run]);
 
   // 대기 화면은 KB 잔고를 새로 읽은 뒤에 걷는다 (loadPositions 가 걷는다). 새로 산 종목처럼 분석에 없는 것이 있으면 이어서 분석한다
   const [syncing, setSyncing] = useState(true);
@@ -320,10 +343,13 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     let first: Promise<unknown>;
     if (sessionStorage.getItem("scanAfter")) {
       sessionStorage.removeItem("scanAfter");
-      first = refresh();
-    } else first = loadPositions().then((list) => (list?.some((p) => !analyzed.current.has(p.symbol)) ? refresh() : undefined));
-    first.finally(() => setSyncing(false));
-  }, [loadPositions, refresh]);
+      first = run(true);
+    } else first = loadPositions().then((list) => (list?.some((p) => !analyzed.current.has(p.symbol)) ? run(true) : undefined));
+    startup.current = first.finally(() => {
+      startup.current = null;
+      setSyncing(false);
+    });
+  }, [loadPositions, run]);
 
   // 아래로 끌어서 새로고침 (위의 새로고침 버튼과 같다)
   const [pull, setPull] = useState(0);
@@ -500,7 +526,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       </header>
       <p className="num mt-0.5 flex items-center gap-1 text-xs text-muted">{(syncing || !kbFresh) && !account.error && <Spinner />}{account.error ? "KB 잔고 못 읽음" : !kbFresh ? (account.live ? `KB 확인 중 · 마지막 ${when(account.live)}` : "KB 확인 중") : `KB ${when(account.live!)}`}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
 
-      {refreshing && <div className="mt-2"><LoadBar kind="scan" label="차트·뉴스를 새로 분석하는 중" fallback={15000} /></div>}
+      {scanning && <div className="mt-2"><LoadBar kind="scan" label="차트·뉴스를 새로 분석하는 중" fallback={15000} /></div>}
       {(scanError || task.message) && !task.busy && <p role="alert" className="mt-3 rounded-xl bg-up-soft px-4 py-3 text-sm text-up">{scanError || task.message}</p>}
       {(account.error || (snapshot?.kbError && !(account.live && account.live > snapshot.scannedAt))) && (
         <p role="alert" className="mt-3 rounded-xl bg-up-soft px-4 py-3 text-sm text-up">
@@ -542,7 +568,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
         onRemove={(key, text) => {
           if (confirm(`잘못 읽었거나 이미 끝난 일이면 지웁니다.\n${text}`)) task.run(async () => {
             await hideWhile(key, () => send("/api/events", { key }));
-            refresh(); // 타이밍에서도 빼도록 다시 분석한다
+            run(true); // 타이밍에서도 빼도록 다시 분석한다
           });
         }}
       />
