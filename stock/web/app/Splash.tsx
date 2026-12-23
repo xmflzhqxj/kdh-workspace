@@ -23,18 +23,21 @@ const CANDLES = [
   [6, 16, 44, 70, true],
 ] as const;
 
-/** 최근에 이 앱을 보고 있었으면 다시 열 때 대기 화면 없이 저장된 값을 보여 주고 숫자만 바꾼다. 몇 분 안이어야 한다 */
-const QUIET = 30 * 60e3;
+/**
+ * 앱이 완전히 종료되지 않고 백그라운드에 있었다면 대기 화면 없이 홈을 바로 보인다.
+ * sessionStorage 는 앱이 종료되면(스와이프, 메모리 정리) 사라지므로 "종료됐는가"를 알려 준다.
+ */
+const QUIET = 12 * 3600e3;
 export const markSeen = () => {
   try {
-    localStorage.setItem("stock_seen", String(Date.now()));
+    sessionStorage.setItem("stock_alive", String(Date.now()));
   } catch {
     /* 저장을 못 쓰는 환경 */
   }
 };
 const quiet = () => {
   try {
-    return Date.now() - Number(localStorage.getItem("stock_seen") ?? 0) < QUIET;
+    return Date.now() - Number(sessionStorage.getItem("stock_alive") ?? 0) < QUIET;
   } catch {
     return false;
   }
@@ -52,7 +55,7 @@ export function appReady() {
  * 첫 그림 전에 도는 조각. launch.html 에서 이어받거나(같은 출발 시각·진행률), 없으면 지금부터 0%로 센다.
  * React 가 붙기 전의 막대도 여기서 채운다.
  */
-const RESUME = `(function(){try{if(Date.now()-Number(localStorage.getItem("stock_seen")||0)<${QUIET}){document.currentScript.parentNode.style.display="none";return}
+const RESUME = `(function(){try{if(Date.now()-Number(sessionStorage.getItem("stock_alive")||0)<${QUIET}){document.currentScript.parentNode.style.display="none";return}
 var n=Date.now(),s=JSON.parse(sessionStorage.getItem("launch")||"null");
 if(!s||n-s.start>90000)s={start:n,value:0};sessionStorage.setItem("launch",JSON.stringify(s));
 var b=document.getElementById("splash-bar"),p=document.getElementById("splash-percent");
@@ -78,7 +81,7 @@ export default function Splash() {
     if (path !== "/") return;
     // 대기 화면이 붙인 "?live" 를 지운다. 다시 불러올 때도 대기 화면부터 보이게
     if (location.search === "?live") history.replaceState(history.state, "", "/");
-    // 방금까지 쓰던 앱이면 대기 화면 없이 저장된 값을 보이고, 잔고·현재가는 뒤에서 읽어 숫자만 바뀐다
+    // 종료되지 않은 앱이면 대기 화면 없이 홈을 보이고, 잔고·현재가는 뒤에서 읽어 숫자만 바뀐다
     if (quiet()) {
       setState("gone");
       return;

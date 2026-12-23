@@ -296,7 +296,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
   const startup = useRef<Promise<unknown> | null>(null); // 앱을 켤 때 하는 읽기·분석
   const lastScan = useRef(0);
   const [scanError, setScanError] = useState("");
-  const run = useCallback(async (force: boolean) => {
+  const run = useCallback(async (force: boolean, silent = false) => {
     if (!force && startup.current) {
       setRefreshing(true); // 켜면서 읽는 중이면 새로 시작하지 않고 그 결과를 같이 기다린다
       await startup.current;
@@ -319,7 +319,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       } else {
         const from = performance.now();
         const positions = loadPositions();
-        setScanning(true);
+        setScanning(!silent); // 몰래 하는 분석은 막대 없이
         try {
           await send("/api/scan");
           lastScan.current = Date.now();
@@ -345,7 +345,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     if (sessionStorage.getItem("scanAfter")) {
       sessionStorage.removeItem("scanAfter");
       first = run(true);
-    } else first = loadPositions().then((list) => (list?.some((p) => !analyzed.current.has(p.symbol)) ? run(true) : undefined));
+    } else first = loadPositions().then((list) => (list?.some((p) => !analyzed.current.has(p.symbol)) ? run(true, !!sessionStorage.getItem("stock_alive")) : undefined));
     startup.current = first.finally(() => {
       startup.current = null;
       setSyncing(false);
@@ -406,14 +406,28 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     last = Date.now();
     const timer = setInterval(tick, LIVE_MS);
     const away = () => document.visibilityState === "hidden" && markSeen();
+    // 돌아왔을 때 새로 산 종목이 분석에 없으면 막대 없이 뒤에서 분석한다 (5분에 한 번까지)
+    let auto = 0;
+    const back = () => {
+      if (document.visibilityState !== "visible" || Date.now() - auto < 5 * 60e3) return;
+      setTimeout(() => {
+        // tick 이 잔고를 읽은 뒤에 본다. 읽은 잔고는 sent 에 있다
+        if ((sent.current.held as { symbol: string }[]).some((h) => !analyzed.current.has(h.symbol))) {
+          auto = Date.now();
+          run(true, true);
+        }
+      }, 3000);
+    };
+    document.addEventListener("visibilitychange", back);
     document.addEventListener("visibilitychange", tick);
     document.addEventListener("visibilitychange", away);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
       document.removeEventListener("visibilitychange", away);
+      document.removeEventListener("visibilitychange", back);
     };
-  }, [check, loadPositions]);
+  }, [check, loadPositions, run]);
 
   const bySymbol = new Map(snapshot?.items?.map((i) => [i.symbol, i]));
   const merge = (p: Position, extra: { rank?: number; group?: string } = {}): View => {
