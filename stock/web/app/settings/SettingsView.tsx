@@ -7,9 +7,12 @@ import type { Usage } from "@/lib/ai";
 import type { Alert, Snapshot, Trade } from "@/lib/types";
 import { Bell, ChevronLeft, ScanFace, Send, Spinner } from "../icons";
 import type { PushLog } from "@/lib/notify";
+import { actionOf } from "@/lib/brief";
+import { enabled, SECTIONS, sectionOf, type Prefs } from "@/lib/sections";
 import { money, monthDay, PhaseBar, registerFace, send, signed, subscribePush, tone, usePush, useTask, when, won } from "../shared";
 
 interface Props {
+  prefs: Prefs;
   pushes: { market: "KR" | "US"; last: PushLog | null; got: string | null }[];
   snapshot: Snapshot | null;
   alerts: Alert[];
@@ -81,7 +84,7 @@ function Trades({ trades }: { trades: Trade[] }) {
   );
 }
 
-export default function SettingsView({ pushes, snapshot, alerts, expiry, passkeyCount, ai, usage, chat, record }: Props) {
+export default function SettingsView({ prefs: saved, pushes, snapshot, alerts, expiry, passkeyCount, ai, usage, chat, record }: Props) {
   const router = useRouter();
   const task = useTask();
   const push = usePush();
@@ -93,6 +96,20 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
     run(job);
   };
   const spin = (id: string) => busy && pressed === id && <Spinner />;
+  // 알림에 넣을 묶음: 누르는 순간 바뀌고, 저장이 실패하면 되돌린다 (UI_UX.md 16·20)
+  const [prefs, setPrefs] = useState(saved);
+  const [failed, setFailed] = useState("");
+  const toggle = async (id: string, on: boolean) => {
+    setFailed("");
+    setPrefs((p) => ({ ...p, [id]: on }));
+    try {
+      await send("/api/notify", { id, on });
+    } catch (e) {
+      setPrefs((p) => ({ ...p, [id]: !on }));
+      setFailed((e as Error).message);
+    }
+  };
+  const now = (id: string) => (snapshot?.items ?? []).filter((i) => sectionOf(i) === id && (actionOf(i) === "매수" || actionOf(i) === "매도")).length;
 
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16">
@@ -122,7 +139,7 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
         <Group
           icons
           head="로그인과 알림"
-          foot="알림은 평일에만, 장이 닫히기 1시간 전에 옵니다. 국내장 오후 2:30, 미국장 새벽 5:00(서머타임에는 4:00). 로그인은 1년에 한 번입니다."
+          foot="알림은 평일에만, 시장마다 하루 두 번 옵니다. 국내장은 오전 10:00(개장 1시간 뒤)과 오후 2:30(마감 1시간 전), 미국장은 밤 12:30과 새벽 5:00(서머타임에는 11:30과 4:00). 로그인은 1년에 한 번입니다."
         >
           <button className="ios-row" disabled={busy} onClick={() => act("face", async () => { const r = await registerFace(); router.refresh(); return r; })}>
             <span className="ios-icon"><ScanFace /></span>
@@ -156,11 +173,27 @@ export default function SettingsView({ pushes, snapshot, alerts, expiry, passkey
           </button>
         </Group>
 
+        <Group head="알림에 넣을 것" foot={failed || "홈 화면의 묶음과 같습니다. 보유 종목은 매수·매도, 보유하지 않은 종목(Top 10·관심)은 살 만한 것만 알립니다."}>
+          {SECTIONS.map((s) => {
+            const on = enabled(prefs, s);
+            return (
+              <button key={s.id} type="button" role="switch" aria-checked={on} className="ios-row" onClick={() => toggle(s.id, !on)}>
+                <span className="ios-label">
+                  {s.name}
+                  <span className="ios-sub">{s.hint}</span>
+                </span>
+                <span className="ios-value num">{now(s.id) ? `지금 ${now(s.id)}건` : ""}</span>
+                <span className="switch" aria-hidden="true" />
+              </button>
+            );
+          })}
+        </Group>
+
         <Group head="보낸 알림">
           {pushes.map((p) => (
             <Row
               key={p.market}
-              label={`${p.market === "KR" ? "국내장" : "미국장"} 알림`}
+              label={`${p.market === "KR" ? "국내장" : "미국장"} ${p.last?.id.endsWith(":open") ? "개장 후" : "마감 전"} 알림`}
               sub={p.got ? "휴대폰이 받았습니다" : undefined}
               value={p.last ? `${when(p.last.at)} · ${p.last.devices}대 중 ${p.last.sent}대` : "다음 알림부터 기록"}
             />

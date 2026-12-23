@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 export async function POST(req: Request) {
   const b = await req.json().catch(() => ({}));
   const id = String(b.id ?? "");
-  if (!/^(KR|US):\d{8}$/.test(id) || !(await db.subs()).some((s) => s.endpoint === b.endpoint)) return NextResponse.json({ error: "잘못된 요청" }, { status: 400 });
+  if (!/^(KR|US):\d{8}(:open|:close)?$/.test(id) || !(await db.subs()).some((s) => s.endpoint === b.endpoint)) return NextResponse.json({ error: "잘못된 요청" }, { status: 400 });
   await db.add(`ack:${id}`, new Date().toISOString());
   return NextResponse.json({ ok: true });
 }

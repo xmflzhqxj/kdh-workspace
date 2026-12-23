@@ -15,6 +15,7 @@ import { action, List, order, type View } from "./Row";
 import { money, Outlook, registerFace, send, signed, subscribePush, Timing, tone, usePush, useTask, when, won } from "./shared";
 import { appReady } from "./Splash";
 import Tabs from "./Tabs";
+import { SECTIONS } from "@/lib/sections";
 
 interface Props {
   account: { positions: Position[]; live: string | null; error?: string };
@@ -552,10 +553,10 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
         tab={tab}
         onTab={setTab}
         tabs={[
-          { name: "개별주", sell: count(lists[0], "매도"), buy: count(lists[0], "매수"), content: <List views={lists[0]} empty="보유한 개별 주식이 없습니다." /> },
-          { name: "ETF", sell: count(lists[1], "매도"), buy: count(lists[1], "매수"), content: <List views={lists[1]} empty="보유한 ETF가 없습니다." /> },
+          { name: SECTIONS[0].name, sell: count(lists[0], "매도"), buy: count(lists[0], "매수"), content: <List views={lists[0]} empty="보유한 개별 주식이 없습니다." /> },
+          { name: SECTIONS[1].name, sell: count(lists[1], "매도"), buy: count(lists[1], "매수"), content: <List views={lists[1]} empty="보유한 ETF가 없습니다." /> },
           {
-            name: "Top 10",
+            name: SECTIONS[2].name,
             sell: count(lists[2], "매도"),
             buy: count(lists[2], "매수"),
             content: (
@@ -566,7 +567,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
             ),
           },
           {
-            name: "관심",
+            name: SECTIONS[3].name,
             sell: count(lists[3], "매도"),
             buy: count(lists[3], "매수"),
             content: (

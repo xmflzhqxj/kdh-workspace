@@ -133,7 +133,7 @@ export default function Splash() {
           {slow ? (
             <button type="button" className="btn !bg-card" onClick={() => finish.current()}>저장된 값으로 바로 보기</button>
           ) : (
-            <p className="text-sm text-muted">알림은 평일 장 마감 1시간 전에 옵니다.</p>
+            <p className="text-sm text-muted">알림은 평일 개장 1시간 뒤와 마감 1시간 전에 옵니다.</p>
           )}
         </div>
         <div className="mt-4 flex items-baseline justify-between gap-3 text-sm">
