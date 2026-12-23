@@ -23,6 +23,23 @@ const CANDLES = [
   [6, 16, 44, 70, true],
 ] as const;
 
+/** 최근에 이 앱을 보고 있었으면 다시 열 때 대기 화면 없이 저장된 값을 보여 주고 숫자만 바꾼다. 몇 분 안이어야 한다 */
+const QUIET = 30 * 60e3;
+export const markSeen = () => {
+  try {
+    localStorage.setItem("stock_seen", String(Date.now()));
+  } catch {
+    /* 저장을 못 쓰는 환경 */
+  }
+};
+const quiet = () => {
+  try {
+    return Date.now() - Number(localStorage.getItem("stock_seen") ?? 0) < QUIET;
+  } catch {
+    return false;
+  }
+};
+
 let ready = false;
 const listeners = new Set<() => void>();
 /** 홈 화면에 보여줄 값이 준비되면 부른다 (여러 번 불러도 된다) */
@@ -35,7 +52,8 @@ export function appReady() {
  * 첫 그림 전에 도는 조각. launch.html 에서 이어받거나(같은 출발 시각·진행률), 없으면 지금부터 0%로 센다.
  * React 가 붙기 전의 막대도 여기서 채운다.
  */
-const RESUME = `(function(){try{var n=Date.now(),s=JSON.parse(sessionStorage.getItem("launch")||"null");
+const RESUME = `(function(){try{if(Date.now()-Number(localStorage.getItem("stock_seen")||0)<${QUIET}){document.currentScript.parentNode.style.display="none";return}
+var n=Date.now(),s=JSON.parse(sessionStorage.getItem("launch")||"null");
 if(!s||n-s.start>90000)s={start:n,value:0};sessionStorage.setItem("launch",JSON.stringify(s));
 var b=document.getElementById("splash-bar"),p=document.getElementById("splash-percent");
 if(b&&p){b.style.transform="scaleX("+s.value+")";p.textContent=Math.round(s.value*100)+"%"}}catch(e){}})()`;
@@ -60,6 +78,11 @@ export default function Splash() {
     if (path !== "/") return;
     // 대기 화면이 붙인 "?live" 를 지운다. 다시 불러올 때도 대기 화면부터 보이게
     if (location.search === "?live") history.replaceState(history.state, "", "/");
+    // 방금까지 쓰던 앱이면 대기 화면 없이 저장된 값을 보이고, 잔고·현재가는 뒤에서 읽어 숫자만 바뀐다
+    if (quiet()) {
+      setState("gone");
+      return;
+    }
     const from = resume();
     const since = () => Date.now() - from.start; // 첫 화면이 그려진 때부터
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -108,6 +131,7 @@ export default function Splash() {
   return (
     <div
       data-splash
+      suppressHydrationWarning
       className={`splash fixed inset-0 z-50 flex touch-none flex-col items-center px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] text-center text-ink transition-opacity delay-100 duration-150 ease-out ${done ? "pointer-events-none opacity-0" : "opacity-100"}`}
       style={{ background: PAPER }}
     >

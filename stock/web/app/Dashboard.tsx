@@ -13,7 +13,7 @@ import { RotateCw, Settings as Gear, Spinner } from "./icons";
 import LoadBar, { recordMs } from "./LoadBar";
 import { action, List, order, type View } from "./Row";
 import { money, Outlook, registerFace, send, signed, subscribePush, Timing, tone, usePush, useTask, when, won } from "./shared";
-import { appReady } from "./Splash";
+import { appReady, markSeen } from "./Splash";
 import Tabs from "./Tabs";
 import { SECTIONS } from "@/lib/sections";
 
@@ -261,6 +261,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       setQuotes(Object.fromEntries((r.quotes as Quote[]).map((q) => [q.symbol, q])));
       setPending(r.pending);
       setKbFresh(true);
+      markSeen();
       if (r.moved) router.refresh(); // 다 판 종목이 관심으로 옮겨졌다
       return r.positions as Position[];
     } catch (e) {
@@ -404,10 +405,13 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     check();
     last = Date.now();
     const timer = setInterval(tick, LIVE_MS);
+    const away = () => document.visibilityState === "hidden" && markSeen();
     document.addEventListener("visibilitychange", tick);
+    document.addEventListener("visibilitychange", away);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
+      document.removeEventListener("visibilitychange", away);
     };
   }, [check, loadPositions]);
 
