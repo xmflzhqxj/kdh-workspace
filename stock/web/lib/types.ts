@@ -197,6 +197,7 @@ export interface Item extends Position {
   reaction?: import("./reaction").Reaction;
   agent?: import("./learn").Agent;
   error?: string;
+  slim?: boolean; // 화면으로 보낼 때 큰 자료를 뺀 것 (lib/slim.ts). 펼치면 /api/detail 에서 채운다
 }
 
 export interface Snapshot {

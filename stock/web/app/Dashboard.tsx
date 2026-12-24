@@ -530,6 +530,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       signal,
       call: signal ? i?.call : null,
       trend: p.qty > 0 ? i?.trend : undefined,
+      slim: i?.slim,
       news: i?.news,
       newsAt: i?.newsAt,
       newsFailed: i?.newsFailed,

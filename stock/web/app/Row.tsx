@@ -10,13 +10,14 @@ import WeekCompare from "./WeekCompare";
 import { daysUntil, md } from "@/lib/insight";
 import type { Factor } from "@/lib/types";
 import type { Agent } from "@/lib/learn";
+import type { Detail } from "@/lib/slim";
 import { PHASES, type Forecast } from "@/lib/forecast";
 import { DAYS, type Reaction } from "@/lib/reaction";
 import { Nearness, Reactions } from "./Insight";
 
 /** 화면의 한 줄: 방금 읽은 잔고 + 마지막 분석 결과 */
 export type View = Position &
-  Partial<Pick<Item, "signal" | "call" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error" | "schedule" | "factors" | "forecast" | "reaction" | "agent">> & { kind: Item["kind"]; rank?: number; group?: string };
+  Partial<Pick<Item, "signal" | "call" | "trend" | "news" | "newsAt" | "newsFailed" | "cautions" | "error" | "schedule" | "factors" | "forecast" | "reaction" | "agent" | "slim">> & { kind: Item["kind"]; rank?: number; group?: string };
 
 export const action = (v: View) => (v.signal ? shown(v.call?.action ?? v.signal.action, v.qty > 0) : null);
 /** 팔 것, 살 것, 나머지 순 */
@@ -302,7 +303,13 @@ function Happened({ view, heavy, left }: { view: View; heavy?: string; left: num
   );
 }
 
-function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
+function Row({ view: base, onRemove }: { view: View; onRemove?: () => void }) {
+  // 홈에서 받은 자료는 큰 것을 뺀 것이다(lib/slim.ts). 펼치면 이 종목의 나머지를 받아 합친다. 현재가·전일 대비는 화면의 실시간 값을 그대로 둔다
+  const [detail, setDetail] = useState<{ state: "idle" | "loading" | "error"; data?: Detail }>({ state: "idle" });
+  const waiting = !!base.slim && !detail.data;
+  const view: View = detail.data
+    ? { ...base, slim: false, news: detail.data.news, factors: detail.data.factors, forecast: detail.data.forecast, reaction: detail.data.reaction, agent: detail.data.agent, signal: base.signal && detail.data.signal ? { ...detail.data.signal, price: base.signal.price, day: base.signal.day } : base.signal }
+    : base;
   const s = view.signal;
   const t = view.trend;
   const owned = view.qty > 0;
@@ -327,6 +334,13 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
       id={`row-${view.symbol}`}
       className="border-t border-line first:border-t-0"
       onToggle={(e) => {
+        if (e.currentTarget.open && base.slim && detail.state !== "loading" && !detail.data) {
+          setDetail({ state: "loading" });
+          send(`/api/detail?symbol=${encodeURIComponent(base.symbol)}`, undefined, "GET").then(
+            (data: Detail) => setDetail({ state: "idle", data }),
+            () => setDetail({ state: "error" }),
+          );
+        }
         if (!e.currentTarget.open || view.newsAt || lazy) return;
         setLazy({});
         send(`/api/news?q=${encodeURIComponent(view.name)}`, undefined, "GET").then(setLazy, (err: Error) => setLazy({ error: err.message }));
@@ -383,7 +397,9 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
       </summary>
 
       <div className="space-y-4 px-3.5 pb-5 pt-1">
-        {s && act && (
+        {waiting && detail.state === "error" && <p role="alert" className="text-sm text-up">자세한 내용을 못 불러왔습니다. 접었다가 다시 펼쳐 주세요.</p>}
+        {waiting && detail.state !== "error" && <Bones label="자세한 내용을 불러오는 중" widths={["w-1/2", "w-full", "w-5/6", "w-2/3"]} />}
+        {!waiting && s && act && (
           <div className="rounded-xl bg-soft px-3.5 py-3.5">
             <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xl font-bold">
               {s.phase} {STAGE[s.phase]}
@@ -400,7 +416,7 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
           </div>
         )}
         {view.error && <p role="alert" className="text-sm text-up">{view.error}. 잠시 뒤 새로고침해 주세요.</p>}
-        <details className="group/more">
+        {!waiting && <details className="group/more">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-xl border border-line px-3.5 text-sm font-semibold [&::-webkit-details-marker]:hidden">
             상세 설명 · 가격 · 차트
             <svg viewBox="0 0 16 16" className="size-4 text-muted group-open/more:rotate-180" aria-hidden="true">
@@ -474,12 +490,12 @@ function Row({ view, onRemove }: { view: View; onRemove?: () => void }) {
           </dl>
         )}
           </div>
-        </details>
-        <div>
+        </details>}
+        {!waiting && <div>
           <h3 className="text-sm font-bold">최근 뉴스</h3>
           {view.newsFailed && <p className="text-xs text-up">이번에는 뉴스를 못 불러와 직전 내용을 보여줍니다.</p>}
           {news ? <NewsList news={news.slice(0, 3)} growth={view.schedule?.growth} /> : lazy?.error ? <p role="status" className="py-2 text-sm text-muted">{lazy.error}</p> : <Bones label="뉴스를 불러오는 중" />}
-        </div>
+        </div>}
         {onRemove && <button type="button" className="btn text-down" onClick={onRemove}>관심 종목에서 빼기</button>}
       </div>
     </details>
