@@ -3,11 +3,13 @@ import { chanceLine, headline } from "./brief";
 import { readCalendar } from "./calendar";
 import { db } from "./db";
 import { exchangeOf, type Pending } from "./digest";
-import { digest } from "./notify";
+import { flush } from "./notify";
 import { countryOf, decide, RULE, severeNews, shown } from "./engine";
 import type { Called, Learned } from "./learn";
 import { active, readEvents } from "./events";
-import { readSignal } from "./history";
+import { closesCache, readSignal } from "./history";
+import { openNow } from "./clock";
+import { urgentOf, sendUrgent } from "./urgent";
 import { readHolders } from "./holders";
 import { crossCheck } from "./judge";
 import type { Reaction } from "./reaction";
@@ -80,7 +82,19 @@ function cautionsFor(item: Item, c: Config, snap: Pick<Snapshot, "macroNews" | "
   return out;
 }
 
-export async function runScan(origin: string): Promise<{ alerts: number; failed: number; total: number; kbError?: string }> {
+type ScanResult = { alerts: number; failed: number; total: number; kbError?: string; busy?: boolean };
+
+/** 분석은 한 번에 하나만 돈다 (크론·새로고침·앱 복귀가 겹치면 알림 기록을 서로 덮어쓴다). 잠금은 서버 제한(60초)보다 길게 잡아 죽은 잠금도 저절로 풀린다 */
+export async function runScan(origin: string): Promise<ScanResult> {
+  if (!(await db.lock("scan_lock", 70e3))) return { alerts: 0, failed: 0, total: 0, busy: true };
+  try {
+    return await scanOnce(origin);
+  } finally {
+    await db.unlock("scan_lock").catch(() => {});
+  }
+}
+
+async function scanOnce(origin: string): Promise<ScanResult> {
   const strategy = loadStrategy();
   const c = strategy.config;
   const prev = await db.get<Snapshot>("snapshot");
@@ -144,10 +158,12 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
 
   const corrected = (await db.get<number>("rule")) !== RULE;
 
-  // 4) 차트: 보유 종목은 매번, 나머지는 6시간이 지난 것부터
+  // 4) 차트: 보유 종목은 장이 열린 동안 매번(닫힌 시장은 12시간에 한 번), 나머지는 6시간이 지난 것부터
   const owned = items.filter((i) => i.qty > 0);
+  const now = Date.now();
+  const toRead = owned.filter((i) => corrected || !i.signal?.since || i.error || openNow(i.market, now, 20) || age(i.asOf) > 12 * HOUR);
   const stale = items.filter((i) => i.qty <= 0 && (corrected || !i.signal?.gauge || age(i.asOf) > 6 * HOUR)).sort((a, b) => (a.asOf ?? "").localeCompare(b.asOf ?? "")).slice(0, corrected ? items.length : BUDGET);
-  await pool([...owned, ...stale], 5, async (i) => {
+  await pool([...toRead, ...stale], 5, async (i) => {
     try {
       i.signal = await readSignal(i.symbol, i.market as Watch["market"], c);
       i.asOf = new Date().toISOString();
@@ -252,6 +268,11 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   const total = items.reduce((sum, i) => sum + i.valueKrw, 0);
   const closes = new Map<string, number[]>();
   await pool(items, 8, async (i) => {
+    const fresh = closesCache.get(i.symbol);
+    if (fresh) {
+      closes.set(i.symbol, fresh);
+      return;
+    }
     const stored = await db.get<{ weeks: { c: number }[] }>(`hist:${i.symbol}`);
     closes.set(i.symbol, stored?.weeks.slice(-104).map((w) => w.c) ?? []);
   });
@@ -447,10 +468,10 @@ export async function runScan(origin: string): Promise<{ alerts: number; failed:
   await db.set("signals", told);
   await db.set("rule", RULE);
 
-  // 11) 푸시: 국내·미국 마감 1시간 전에 한 번씩
-  let pending = [...((await db.get<Pending[]>("outbox")) ?? []), ...sent];
-  const pushed = await digest(origin, pending, items);
-  if (pushed?.sent) pending = pending.filter((p) => p.market !== null && p.market !== pushed.market);
-  await db.set("outbox", pending.slice(-50));
+  // 11) 급한 것은 바로(장중 급락·중대한 뉴스), 나머지는 모아 두었다가 정해진 시각에 한 번 (STRATEGY.md N-URGENT, 5번)
+  await sendUrgent(origin, urgentOf(items, c), c, today(), time).catch(() => 0);
+  await db.set("outbox", [...((await db.get<Pending[]>("outbox")) ?? []), ...sent].slice(-50));
+  // 정해진 시각의 푸시는 크론이 분석과 따로 먼저 보낸다(api/cron/scan). 여기는 같은 시각에 분석이 먼저 끝났을 때를 위한 한 번 더이며, 이미 보냈으면 아무 일도 없다
+  await flush(origin, items).catch(() => null);
   return { alerts: sent.length, failed: items.filter((i) => i.error).length, total: items.length, kbError };
 }

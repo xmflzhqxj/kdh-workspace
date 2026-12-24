@@ -14,6 +14,8 @@ interface Stored {
   weeks: WeekBar[];
   last?: string; // DB 에 넣은 마지막 거래일
 }
+/** 이번 실행에서 읽은 종목의 최근 2년 주간 종가. 같은 값을 DB 에서 다시 읽지 않게 한다 */
+export const closesCache = new Map<string, number[]>();
 const VERSION = 2; // 1 은 10년치 주봉만 있던 때
 
 const tickers = (symbol: string, market: Market) =>
@@ -73,6 +75,7 @@ async function update(symbol: string, market: Market) {
 
 export async function readSignal(symbol: string, market: Market, c: Config): Promise<Signal> {
   const { data, weeks } = await update(symbol, market);
+  closesCache.set(symbol, weeks.slice(-104).map((w) => w.c));
   const result = classify(completeWeeks(weeks, market), c);
   if (!result) throw new Error("차트 기간이 12주보다 짧아 아직 단계를 정할 수 없습니다");
   return {

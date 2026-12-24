@@ -59,6 +59,9 @@
       document.querySelector("h1").style.marginTop = (innerHeight - top) * 0.08 + "px";
       return;
     }
+    // 알림에서 연 "/?s=종목" 이면 종목을 넘겨 그 종목이 펼쳐진 채로 열게 한다
+    var picked = (location.search.match(/^\?s=([0-9A-Za-z.]{1,8})$/) || [])[1];
+    var target = (window.launchTarget = "/?live" + (picked ? "&s=" + picked : ""));
     var expected = 1000;
     try {
       var past = JSON.parse(localStorage.getItem("stock_ms_open") || "[]").sort(function (a, b) { return a - b; });
@@ -75,7 +78,7 @@
       try { sessionStorage.setItem("launch", JSON.stringify({ start: start, value: v })); } catch (e) {}
       if (t > 30000) {
         document.getElementById("status").textContent = "평소보다 오래 걸리고 있어요";
-        document.getElementById("note").innerHTML = '<button type="button" onclick="location.replace(\'/?live\')">다시 시도</button>';
+        document.getElementById("note").innerHTML = '<button type="button" onclick="location.replace(window.launchTarget)">다시 시도</button>';
         clearInterval(timer);
       }
     };
@@ -83,7 +86,7 @@
     var timer = setInterval(draw, 100);
     // 이 화면을 먼저 그리고 진짜 화면을 부른다. 새 화면이 그려질 때까지 브라우저는 이 화면을 둔다
     var gone = false;
-    var go = function () { if (!gone) { gone = true; location.replace("/?live"); } };
+    var go = function () { if (!gone) { gone = true; location.replace(target); } };
     requestAnimationFrame(function () { requestAnimationFrame(go); });
     setTimeout(go, 200);
   })();

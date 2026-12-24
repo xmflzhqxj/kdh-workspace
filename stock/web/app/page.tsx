@@ -11,18 +11,16 @@ export const dynamic = "force-dynamic";
 
 /** 저장해 둔 값으로 바로 그린다. KB 잔고·현재가는 화면이 뜬 뒤에 새로 읽는다 (api/live). */
 export default async function Page() {
-  const [live, saved, snapshot, watch, top, expiry, keys, learned, react, agents] = await Promise.all([
-    db.get<{ positions: Position[]; at: string }>("live"),
-    db.get<Position[]>("positions"),
-    db.get<Snapshot>("snapshot"),
-    db.get<Watch[]>("watch"),
-    db.get<{ list: Watch[] }>("top10"),
-    daysLeft(),
-    passkeys(),
-    db.get<Learned>("learn"),
-    db.get<Record<string, Reaction>>("react"),
-    db.get<Agents>("agents"),
-  ]);
+  // 저장값은 한 번의 요청으로 읽는다 (여러 번 왕복하지 않는다)
+  const [kv, expiry, keys] = await Promise.all([db.getMany(["live", "positions", "snapshot", "watch", "top10", "learn", "react", "agents"]), daysLeft(), passkeys()]);
+  const live = kv.live as { positions: Position[]; at: string } | null | undefined;
+  const saved = kv.positions as Position[] | null | undefined;
+  const snapshot = (kv.snapshot ?? null) as Snapshot | null;
+  const watch = kv.watch as Watch[] | null | undefined;
+  const top = kv.top10 as { list: Watch[] } | null | undefined;
+  const learned = kv.learn as Learned | null | undefined;
+  const react = kv.react as Record<string, Reaction> | null | undefined;
+  const agents = kv.agents as Agents | null | undefined;
   // 예측과 과거 반응은 종목에 붙여 보낸다
   for (const i of snapshot?.items ?? []) {
     i.forecast = learned?.now[i.symbol];

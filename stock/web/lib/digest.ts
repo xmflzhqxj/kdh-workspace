@@ -4,11 +4,10 @@
  * 무엇을 실을지는 설정에서 고른 묶음(lib/sections.ts)만 따른다.
  */
 import { outlook } from "./insight";
+import { due, exchangeOf, local, ZONE, type Exchange, type Slot } from "./clock";
 import { actionOf, headline, shortName } from "./brief";
 import { enabled, SECTIONS, sectionOf, type Prefs } from "./sections";
 import type { Item } from "./types";
-
-export type Exchange = "KR" | "US";
 
 export interface Pending {
   market: Exchange | null; // null: 시장과 무관(금리 등). 먼저 오는 알림에 싣는다
@@ -16,37 +15,9 @@ export interface Pending {
   symbol?: string; // 종목 알림이면 보낼 때 그 종목의 지금 상태로 줄을 만든다
 }
 
-export type Slot = "open" | "close";
+export { due, exchangeOf };
+export type { Exchange, Slot };
 export const SLOTS: Record<Slot, string> = { open: "개장 1시간 뒤", close: "마감 1시간 전" };
-
-const ZONE = {
-  KR: { timeZone: "Asia/Seoul", at: { open: 10 * 60, close: 14 * 60 + 30 }, label: "국내장" },
-  US: { timeZone: "America/New_York", at: { open: 10 * 60 + 30, close: 15 * 60 }, label: "미국장" },
-} as const;
-
-export const exchangeOf = (market: string): Exchange => (market === "US" ? "US" : "KR");
-
-function local(timeZone: string, at: number) {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-      .formatToParts(at)
-      .map((x) => [x.type, x.value]),
-  );
-  return { date: `${p.year}${p.month}${p.day}`, weekend: p.weekday === "Sat" || p.weekday === "Sun", minute: Number(p.hour) * 60 + Number(p.minute) };
-}
-
-/** 지금이 알림 시각(그때부터 30분 동안)인 시장과 시각, 그곳의 날짜 */
-export function due(at = Date.now()) {
-  for (const market of ["KR", "US"] as const) {
-    const t = local(ZONE[market].timeZone, at);
-    if (t.weekend) continue;
-    for (const slot of ["open", "close"] as const) {
-      const from = ZONE[market].at[slot];
-      if (t.minute >= from && t.minute < from + 30) return { market, slot, date: t.date };
-    }
-  }
-  return null;
-}
 
 const LINES = 8; // 펼치지 않아도 중요한 것부터 보이게
 
@@ -78,11 +49,12 @@ export function compose(market: Exchange, slot: Slot, pending: Pending[], items:
   if (lines.length > LINES) body.push(`외 ${lines.length - LINES}건은 앱에서`);
   const count = [todo("매도") && `매도 ${todo("매도")}`, todo("매수") && `매수 ${todo("매수")}`].filter(Boolean).join(" · ");
   if (!list.length) body.unshift("고른 항목에는 지금 사거나 팔 종목이 없습니다.");
-  return { title: `${count || "사고팔 것 없음"} | ${ZONE[market].label} ${SLOTS[slot]}`, body: body.join("\n") };
+  // 한 종목뿐이면 눌렀을 때 그 종목이 펼쳐진 채로 열린다
+  return { title: `${count || "사고팔 것 없음"} | ${ZONE[market].label} ${SLOTS[slot]}`, body: body.join("\n"), url: list.length === 1 ? `/?s=${encodeURIComponent(list[0].symbol)}` : "/" };
 }
 
 /** 평일 휴장일에도 알림은 간다. 조용하면 알림이 고장 난 것과 구별되지 않는다 */
-export const holiday = (market: Exchange) => ({ title: `휴장 | ${ZONE[market].label}`, body: "오늘은 장이 열리지 않아 사거나 팔 것이 없습니다." });
+export const holiday = (market: Exchange) => ({ title: `휴장 | ${ZONE[market].label}`, body: "오늘은 장이 열리지 않아 사거나 팔 것이 없습니다.", url: "/" });
 
 /** [E-UP] [E-DOWN] 다음 거래일(주말만 건너뜀)에 실적발표가 있는 보유·관심 종목 */
 export function tomorrow(market: Exchange, items: Item[], prefs: Prefs, at = Date.now()) {

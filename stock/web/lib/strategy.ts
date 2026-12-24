@@ -3,7 +3,7 @@ import path from "node:path";
 
 export interface Config {
   trendWeeks: number; confirmWeeks: number; volUp: number; upWeeks: number; volBurst: number; a1Weeks: number;
-  urgentSell: number; urgentBuy: number; rateMovePoint: number; oilMovePct: number; maxWeight: number; newsMinutes: number;
+  urgentSell: number; urgentBuy: number; rateMovePoint: number; oilMovePct: number; urgentDrop: number; urgentMaxPerDay: number; maxWeight: number; newsMinutes: number;
   eventHeadlines: number; spillDrop: number; spikeMove: number; reactionNews: number; reactionDrop: number;
   eventGood: string[]; eventBad: string[]; goodWords: string[]; badWords: string[]; majorWords: string[]; severeWords: string[];
 }

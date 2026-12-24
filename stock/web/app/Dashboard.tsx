@@ -6,13 +6,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MarketEvent, Position, Snapshot, Turnaround, Watch } from "@/lib/types";
 import type { Pending, Quote } from "@/lib/kb";
 import { eventKey } from "@/lib/events";
+import { openNow } from "@/lib/clock";
 import { kindOf } from "@/lib/universe";
 import { daysUntil, listed, md, outlook } from "@/lib/insight";
 import Chat from "./Chat";
 import { RotateCw, Settings as Gear, Spinner } from "./icons";
 import LoadBar, { recordMs } from "./LoadBar";
 import { action, List, order, type View } from "./Row";
-import { Live, money, Outlook, registerFace, send, signed, subscribePush, Timing, tone, usePush, useTask, when, won } from "./shared";
+import { Live, money, Outlook, registerFace, send, signed, subscribePush, Timing, tone, usePush, useTask, when } from "./shared";
 import { appReady, markSeen } from "./Splash";
 import Tabs from "./Tabs";
 import { SECTIONS } from "@/lib/sections";
@@ -28,6 +29,7 @@ interface Props {
 
 /** 잔고·현재가를 다시 읽는 간격. KB 는 호출 한도를 알려주지 않아 너무 잦지 않게 둔다 */
 const LIVE_MS = 15000;
+const IDLE_MS = 60000; // 보유 종목의 장이 모두 닫혀 있을 때
 
 /** 같은 회사의 다른 주식은 Top 10 에 있으면 관심에서 숨긴다 */
 const TWINS: Record<string, string> = { GOOG: "GOOGL", GOOGL: "GOOG" };
@@ -131,9 +133,9 @@ function FaceCard({ onDone }: { onDone: () => void }) {
   useEffect(() => setAble(!!window.PublicKeyCredential), []);
   if (!able) return null;
   return (
-    <section className="panel mt-3 p-4" aria-label="Face ID 켜기">
+    <section className="panel mt-3 px-4 py-2.5" aria-label="Face ID 켜기">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm leading-5"><b>Face ID로 들어가기</b><span className="block text-xs text-muted">등록하면 로그인할 때 Face ID로 확인합니다.</span></p>
+        <p className="text-sm font-semibold">Face ID로 들어가기</p>
         <button className="btn flex shrink-0 items-center gap-2 !bg-primary text-white" disabled={busy} onClick={() => run(async () => { const r = await registerFace(); onDone(); return r; })}>{busy && <Spinner />}Face ID 켜기</button>
       </div>
       {message && <p role="status" className="mt-2 text-sm text-muted">{message}</p>}
@@ -147,9 +149,9 @@ function PushCard() {
   const { message, busy, run } = useTask();
   if (on !== false) return null;
   return (
-    <section className="panel mt-3 p-4" aria-label="알림 켜기">
+    <section className="panel mt-3 px-4 py-2.5" aria-label="알림 켜기">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm leading-5"><b>알림이 꺼져 있습니다</b><span className="block text-xs text-muted">매수·매도 타이밍을 휴대폰으로 받으세요.</span></p>
+        <p className="text-sm font-semibold">알림이 꺼져 있습니다</p>
         <button className="btn flex shrink-0 items-center gap-2 !bg-primary text-white" disabled={busy} onClick={() => run(subscribePush)}>{busy && <Spinner />}알림 받기</button>
       </div>
       {message && <p role="status" className="mt-2 text-sm text-muted">{message}</p>}
@@ -203,12 +205,15 @@ function WorldIssues({ events, onRemove }: { events: MarketEvent[]; onRemove: (k
     return { key: eventKey(e), text: `${text} · ${day(e.since)}부터`, link: e.link, removable: true };
   });
   return (
-    <section className="panel mt-3 px-4 py-3" aria-labelledby="world">
-      <h2 id="world" className="text-sm font-bold">세계 이슈</h2>
+    <details className="panel mt-3 overflow-hidden">
+      <summary className="flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm">
+        <b>세계 이슈 <span className="num text-muted">{lines.length}</span></b>
+        <span className="min-w-0 truncate text-xs text-muted">{lines.length === 0 ? "지금은 없습니다" : "금리·전쟁·정책"}</span>
+      </summary>
       {lines.length === 0 ? (
-        <p className="mt-1 text-sm leading-6 text-muted">지금은 알려드릴 세계 이슈가 없습니다.</p>
+        <p className="px-4 pb-3 text-sm leading-6 text-muted">지금은 알려드릴 세계 이슈가 없습니다.</p>
       ) : (
-        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6">
+        <ul className="list-disc space-y-1 pb-3 pl-9 pr-4 text-sm leading-6">
           {lines.map((l) => (
             <li key={l.key}>
               {l.link ? <a href={l.link} target="_blank" rel="noreferrer" className="press rounded">{l.text}</a> : l.text}
@@ -217,6 +222,66 @@ function WorldIssues({ events, onRemove }: { events: MarketEvent[]; onRemove: (k
           ))}
         </ul>
       )}
+    </details>
+  );
+}
+
+/** 한 묶음(탭)의 요약 줄: 보유한 것은 평가금액·비중·손익, 보유하지 않은 것은 오늘 평균 등락 */
+interface Part { name: string; tab: number; count: number; buy: number; sell: number; held: boolean; value: number; cost: number; avgDay: number | null }
+
+/** 내 주식 평가금액과 묶음별 가치. 막대는 보유 묶음의 비중이고, 줄을 누르면 그 탭으로 간다 */
+function Portfolio({ parts, value, cost, today, hasOwned, onPick }: { parts: Part[]; value: number; cost: number; today: number; hasOwned: boolean; onPick: (tab: number) => void }) {
+  const held = parts.filter((p) => p.held);
+  const shade = ["bg-ink", "bg-past"];
+  const num = (v: number) => Math.round(v).toLocaleString("ko-KR");
+  const gain = value - cost;
+  return (
+    <section className="panel mt-4 p-4" aria-label="내 주식 평가금액">
+      <p className="text-xs text-muted">내 주식 평가금액</p>
+      <p className="num mt-1 text-[2rem] font-bold leading-tight tracking-tight">
+        {hasOwned ? <Live>{num(value)}</Live> : "-"}
+        {hasOwned && <span className="ml-1 text-base font-semibold text-muted">원</span>}
+      </p>
+      <p className="num mt-1 flex min-h-5 flex-wrap gap-x-3 text-sm font-semibold">
+        {hasOwned && cost > 0 && <span className={tone(gain)}>평가손익 <Live>{`${gain > 0 ? "+" : ""}${num(gain)}원 (${signed((value / cost - 1) * 100, 1)})`}</Live></span>}
+        {hasOwned && <span className={tone(today)}>오늘 <Live>{`${today > 0 ? "+" : ""}${num(today)}원`}</Live></span>}
+      </p>
+      {value > 0 && (
+        <div role="img" aria-label={`보유 비중: ${held.map((p) => `${p.name} ${Math.round((p.value / value) * 100)}%`).join(", ")}`} className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full">
+          {held.filter((p) => p.value > 0).map((p) => <span key={p.name} className={shade[p.tab] ?? "bg-past"} style={{ flexGrow: p.value }} />)}
+        </div>
+      )}
+      <ul className="mt-2 divide-y divide-line">
+        {parts.map((p) => (
+          <li key={p.name}>
+            <button type="button" onClick={() => onPick(p.tab)} className="flex min-h-14 w-full items-center gap-3 rounded-lg text-left">
+              <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${p.held ? shade[p.tab] : "ring-1 ring-inset ring-past"}`} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[0.9375rem] font-semibold">{p.name}</span>
+                <span className="num block truncate text-xs text-muted">
+                  {p.count}종목
+                  {p.held && value > 0 && p.value > 0 && ` · 비중 ${Math.round((p.value / value) * 100)}%`}
+                  {p.sell > 0 && <span className="ml-1.5 font-semibold text-down">매도 {p.sell}</span>}
+                  {p.buy > 0 && <span className="ml-1.5 font-semibold text-up">매수 {p.buy}</span>}
+                </span>
+              </span>
+              <span className="num shrink-0 text-right">
+                {p.held ? (
+                  <>
+                    <span className="block text-[0.9375rem] font-semibold">{p.count ? <Live>{`${num(p.value)}원`}</Live> : "-"}</span>
+                    {p.cost > 0 && <span className={`block text-xs font-semibold ${tone(p.value - p.cost)}`}><Live>{signed((p.value / p.cost - 1) * 100, 1)}</Live></span>}
+                  </>
+                ) : (
+                  <>
+                    <span className="block text-xs text-muted">오늘 평균</span>
+                    <span className={`block text-[0.9375rem] font-semibold ${p.avgDay == null ? "text-muted" : tone(p.avgDay)}`}>{p.avgDay == null ? "-" : <Live>{signed(p.avgDay, 1)}</Live>}</span>
+                  </>
+                )}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -250,10 +315,11 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
   const [pending, setPending] = useState<Pending[]>([]); // 접수됐지만 체결 전인 주문
   // 서버에 알려 줄 종목: 지금 보유로 보이는 것(다 팔렸는지 알아보려고)과 현재가를 읽을 것. 아래에서 매번 채운다
   const sent = useRef<{ held: unknown[]; track: unknown[] }>({ held: [], track: [] });
+  const want = useRef<string | null>(null); // 알림에서 열었을 때 펼칠 종목
   const loading = useRef(false);
   /** KB 에서 잔고·체결 전 주문·현재가를 한꺼번에 읽는다 (서버가 동시에 보내 1초 안에 끝난다) */
   const loadPositions = useCallback(async () => {
-    if (loading.current) return null;
+    if (loading.current) return undefined; // 이미 읽는 중 (실패가 아니다)
     loading.current = true;
     try {
       const r = await send("/api/live", sent.current, "POST", 8000);
@@ -391,20 +457,41 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     };
   }, [refresh]);
 
-  // 화면을 보고 있는 동안 잔고·현재가는 15초마다, 새 버전은 1분마다, 그리고 다시 돌아왔을 때 바로
+  // 화면을 보고 있는 동안 잔고·현재가를 읽고, 새 버전은 1분마다, 그리고 다시 돌아왔을 때 바로.
+  // 보유 종목의 장이 열려 있으면 15초, 모두 닫혀 있으면 60초. 읽기가 연달아 실패하면 간격을 두 배씩(최대 2분) 늘린다
   useEffect(() => {
     let last = 0;
-    const tick = () => {
-      if (document.visibilityState !== "visible") return;
-      loadPositions();
-      if (Date.now() - last >= 60000) {
-        last = Date.now();
-        check();
+    let fails = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const read = async () => {
+      const r = await loadPositions();
+      if (r === null) fails++;
+      else if (r) fails = 0;
+    };
+    const delay = () => {
+      const held = sent.current.held as { market: string }[];
+      const open = held.some((h) => openNow(h.market, Date.now(), 20));
+      return Math.min((open ? LIVE_MS : IDLE_MS) * 2 ** Math.min(fails, 3), 120000);
+    };
+    const tick = async () => {
+      if (document.visibilityState === "visible") {
+        await read();
+        if (Date.now() - last >= 60000) {
+          last = Date.now();
+          check();
+        }
       }
+      timer = setTimeout(tick, delay());
+    };
+    // 돌아왔을 때는 기다리지 않고 바로 읽고, 다음 읽기 시각도 그때부터 다시 센다
+    const back0 = () => {
+      if (document.visibilityState !== "visible") return;
+      clearTimeout(timer);
+      void tick();
     };
     check();
     last = Date.now();
-    const timer = setInterval(tick, LIVE_MS);
+    timer = setTimeout(tick, delay());
     const away = () => document.visibilityState === "hidden" && markSeen();
     // 돌아왔을 때 새로 산 종목이 분석에 없으면 막대 없이 뒤에서 분석한다 (5분에 한 번까지)
     let auto = 0;
@@ -419,11 +506,11 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
       }, 3000);
     };
     document.addEventListener("visibilitychange", back);
-    document.addEventListener("visibilitychange", tick);
+    document.addEventListener("visibilitychange", back0);
     document.addEventListener("visibilitychange", away);
     return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", back0);
       document.removeEventListener("visibilitychange", away);
       document.removeEventListener("visibilitychange", back);
     };
@@ -460,10 +547,6 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
 
   const owned = account.positions.map((p) => merge(p)).sort((a, b) => order(a) - order(b) || b.valueKrw - a.valueKrw);
   const mine = new Set(owned.map((v) => v.symbol));
-  sent.current = {
-    held: owned.map((v) => ({ symbol: v.symbol, name: v.name, market: v.market, exch: v.exch })),
-    track: [...new Map([...owned, ...top.map((w) => ({ ...w, qty: 0 })), ...watch.map((w) => ({ ...w, qty: 0 }))].map((x) => [x.symbol, { symbol: x.symbol, market: x.market, exch: x.exch }])).values()],
-  };
   const topSymbols = new Set(top.map((w) => w.symbol));
   const topList = top.map((w, i) => {
     const held = owned.find((o) => o.symbol === w.symbol);
@@ -479,6 +562,12 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
     topList,
     watched,
   ];
+  // 현재가는 보유 종목과 지금 보고 있는 탭의 종목만 읽는다 (탭을 옮기면 바로 한 번 읽는다)
+  const visible = tab === 3 ? lists[3].filter((v) => (v.group ?? "기타") === current) : lists[tab] ?? [];
+  sent.current = {
+    held: owned.map((v) => ({ symbol: v.symbol, name: v.name, market: v.market, exch: v.exch })),
+    track: [...new Map([...owned, ...visible].map((x) => [x.symbol, { symbol: x.symbol, market: x.market, exch: x.exch }])).values()],
+  };
   const count = (list: View[], a: "매수" | "매도") => list.filter((v) => action(v) === a).length;
 
   const todo = [...owned, ...topList.filter((v) => !mine.has(v.symbol)), ...rest]
@@ -501,12 +590,62 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
 
   const value = owned.reduce((s, v) => s + v.valueKrw, 0);
   const cost = owned.reduce((s, v) => s + v.costKrw, 0);
+  // 오늘 변동: 지금 평가금액에서 어제 종가 기준 금액을 뺀 것 (전일 대비 %는 종목 통화 기준이라 환율 변동은 빠진다)
+  const dayWon = (v: View) => (v.signal ? v.valueKrw - v.valueKrw / (1 + v.signal.day / 100) : 0);
+  const today = owned.reduce((s, v) => s + dayWon(v), 0);
+  const avgDay = (list: View[]) => {
+    const days = list.filter((v) => v.signal).map((v) => v.signal!.day);
+    return days.length ? days.reduce((a, b) => a + b, 0) / days.length : null;
+  };
+  const parts: Part[] = lists.map((list, i) => ({
+    name: SECTIONS[i].name,
+    tab: i,
+    count: list.length,
+    buy: count(list, "매수"),
+    sell: count(list, "매도"),
+    held: SECTIONS[i].held,
+    value: list.reduce((s, v) => s + v.valueKrw, 0),
+    cost: list.reduce((s, v) => s + v.costKrw, 0),
+    avgDay: avgDay(list),
+  }));
+  const openTab = (i: number) => {
+    setTab(i);
+    setTimeout(() => {
+      const panel = document.getElementById(`panel-${i}`);
+      if (panel) window.scrollTo({ top: panel.getBoundingClientRect().top + window.scrollY - 76, behavior: "smooth" });
+    }, 60);
+  };
+  // 알림에서 "/?s=종목" 으로 열렸으면 그 종목이 있는 탭으로 가서 펼친다
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    const s = q.get("s");
+    if (!s) return;
+    want.current = s;
+    q.delete("s");
+    history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : ""));
+  }, []);
+  useEffect(() => {
+    if (!want.current) return;
+    const v = [...owned, ...topList, ...watched].find((x) => x.symbol === want.current);
+    if (!v) return;
+    want.current = null;
+    jump(v);
+  });
   const remove = (v: View) => {
     if (confirm(`${v.name}을(를) 관심 종목에서 뺄까요?`)) task.run(async () => {
       await hideWhile(`watch:${v.symbol}`, () => send(`/api/watch?symbol=${encodeURIComponent(v.symbol)}`, undefined, "DELETE"));
       reload();
     });
   };
+  // 장이 열려 있는데 마지막 분석이 45분 넘게 지났으면 알린다 (신호가 낡았을 수 있다). 시계는 화면이 뜬 뒤에만 읽는다
+  const [lagging, setLagging] = useState(false);
+  const scannedAt = snapshot?.scannedAt;
+  useEffect(() => {
+    const look = () => setLagging(!!scannedAt && Date.now() - Date.parse(scannedAt) > 45 * 60e3 && (openNow("KR") || openNow("US")));
+    look();
+    const timer = setInterval(look, 60e3);
+    return () => clearInterval(timer);
+  }, [scannedAt]);
   const iconButton = "relative flex h-11 w-11 items-center justify-center rounded-full bg-card text-ink";
 
   return (
@@ -542,7 +681,7 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
           </button>
         </div>
       </header>
-      <p className="num mt-0.5 flex items-center gap-1 text-xs text-muted">{(syncing || !kbFresh) && !account.error && <Spinner />}{account.error ? "KB 잔고 못 읽음" : !kbFresh ? (account.live ? `KB 확인 중 · 마지막 ${when(account.live)}` : "KB 확인 중") : `KB ${when(account.live!)}`}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}</p>
+      <p className="num mt-0.5 flex items-center gap-1 text-xs text-muted">{(syncing || !kbFresh) && !account.error && <Spinner />}{account.error ? "KB 잔고 못 읽음" : !kbFresh ? (account.live ? `KB 확인 중 · 마지막 ${when(account.live)}` : "KB 확인 중") : `KB ${when(account.live!)}`}{snapshot ? ` · 분석 ${when(snapshot.scannedAt)}` : ""}{lagging && <span className="ml-1 font-semibold text-ink">· 분석이 늦어지고 있습니다</span>}</p>
 
       {scanning && <div className="mt-2"><LoadBar kind="scan" label="차트·뉴스를 새로 분석하는 중" fallback={15000} /></div>}
       {(scanError || task.message) && !task.busy && <p role="alert" className="mt-3 rounded-xl bg-up-soft px-4 py-3 text-sm text-up">{scanError || task.message}</p>}
@@ -557,17 +696,22 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
         </p>
       )}
 
-      <section className="mt-4" aria-label="총 평가금액">
-        <p className="num text-3xl font-bold">
-          {owned.length ? <Live>{won(value)}</Live> : "-"}
-          {cost > 0 && <span className={`ml-2 text-sm ${tone(value - cost)}`}><Live>{`${value >= cost ? "+" : ""}${won(value - cost)} (${signed((value / cost - 1) * 100, 1)})`}</Live></span>}
-        </p>
-      </section>
+      <PushCard />
+      {passkeyCount === 0 && <FaceCard onDone={reload} />}
+
+      <Portfolio parts={parts} value={value} cost={cost} today={today} hasOwned={owned.length > 0} onPick={openTab} />
 
       <PendingOrders list={pending} />
 
       {todo.length > 0 && (
-        <section className="mt-3" aria-label="지금 볼 것">
+        <section className="mt-5" aria-label="오늘 할 일">
+          <h2 className="mb-2 flex items-baseline gap-2 text-sm font-bold">
+            오늘 할 일
+            <span className="num text-xs font-semibold">
+              {todo.some((v) => action(v) === "매도") && <span className="text-down">매도 {todo.filter((v) => action(v) === "매도").length}</span>}
+              {todo.some((v) => action(v) === "매수") && <span className="ml-2 text-up">매수 {todo.filter((v) => action(v) === "매수").length}</span>}
+            </span>
+          </h2>
           <ul className="-mx-4 no-bar flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-1">
             {todo.map((v) => (
               <li key={v.symbol} className="shrink-0 snap-start">
@@ -639,8 +783,6 @@ export default function Dashboard({ account: saved, snapshot, watch, top, expiry
         ]}
       />
 
-      <PushCard />
-      {passkeyCount === 0 && <FaceCard onDone={reload} />}
       <p className="mt-4 text-xs leading-5 text-muted">참고용 신호입니다. 매매는 KB증권에서 직접 확인하고 해 주세요.</p>
       <Chat example={owned.find((v) => v.kind === "stock")?.name} />
     </main>

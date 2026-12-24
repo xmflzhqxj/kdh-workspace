@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --import tsx --test test/"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^14.2.0",
@@ -28,6 +29,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "^4.3.5",
+    "tsx": "^4.21.0",
     "typescript": "^5"
   }
 }

@@ -58,12 +58,24 @@ begin
 
   if p_op = 'kv_get' then
     return coalesce((select value from public.stock_kv where key = p_arg->>'key'), 'null'::jsonb);
+  elsif p_op = 'kv_get_many' then
+    -- keys: ["a","b"] -> {"a": 값, "b": 값}. 없는 키는 빠진다
+    return coalesce((select jsonb_object_agg(key, value) from public.stock_kv
+      where key in (select jsonb_array_elements_text(p_arg->'keys'))), '{}'::jsonb);
   elsif p_op = 'kv_set' then
     insert into public.stock_kv (key, value) values (p_arg->>'key', p_arg->'value')
     on conflict (key) do update set value = excluded.value, updated_at = now();
   elsif p_op = 'kv_add' then
     insert into public.stock_kv (key, value) values (p_arg->>'key', p_arg->'value')
     on conflict (key) do nothing;
+    get diagnostics n = row_count;
+    return jsonb_build_object('added', n > 0);
+  elsif p_op = 'lock_take' then
+    -- 잠금: 없거나 만료됐을 때만 잡는다. ttl 은 밀리초. 놓을 때는 kv_set 으로 {"until":0}
+    insert into public.stock_kv (key, value)
+    values (p_arg->>'key', jsonb_build_object('until', (extract(epoch from clock_timestamp()) * 1000)::bigint + (p_arg->>'ttl')::bigint))
+    on conflict (key) do update set value = excluded.value, updated_at = now()
+    where coalesce((public.stock_kv.value->>'until')::bigint, 0) < (extract(epoch from clock_timestamp()) * 1000)::bigint;
     get diagnostics n = row_count;
     return jsonb_build_object('added', n > 0);
   elsif p_op = 'bars_put' then
