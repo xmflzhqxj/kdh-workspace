@@ -28,7 +28,8 @@ export function usable(u: ChatUsage, now = Date.now()) {
   return CHAT_MODELS.filter((m) => (u.by[m.name] ?? 0) < m.daily && (u.rest[m.name] ?? 0) <= now);
 }
 
-export async function chatGenerate(prompt: string): Promise<{ text: string; model: string; left: number } | { text: null; reason: string; left: number }> {
+/** light: 분야 가리기 같은 짧은 일. 가벼운 모델만 쓰고 채팅 답변 횟수에는 세지 않는다 */
+export async function chatGenerate(prompt: string, light = false): Promise<{ text: string; model: string; left: number } | { text: null; reason: string; left: number }> {
   const key = process.env.GEMINI_API_KEY;
   const date = quotaDay();
   const saved = await db.get<ChatUsage>("ai_chat");
@@ -37,15 +38,15 @@ export async function chatGenerate(prompt: string): Promise<{ text: string; mode
   if (!key) return { text: null, reason: "AI 키가 없어", left: 0 };
   if (!left()) return { text: null, reason: "오늘 채팅 AI 사용량을 다 써서", left: 0 };
   u.recent = u.recent.filter((t) => Date.now() - t < 60e3);
-  if (u.recent.length >= PER_MINUTE) return { text: null, reason: "1분에 물을 수 있는 횟수를 넘어(1분 뒤 다시)", left: left() };
+  if (!light && u.recent.length >= PER_MINUTE) return { text: null, reason: "1분에 물을 수 있는 횟수를 넘어(1분 뒤 다시)", left: left() };
 
   const until = Date.now() + 40e3; // 화면이 기다리는 한도
   let out: { text: string; model: string } | null = null;
-  for (const m of usable(u)) {
-    const wait = Math.min(22e3, until - Date.now());
+  for (const m of usable(u).filter((m) => !light || m.name.includes("lite"))) {
+    const wait = Math.min(light ? 8e3 : 22e3, until - Date.now());
     if (wait < 5e3) break;
     u.by[m.name] = (u.by[m.name] ?? 0) + 1;
-    u.recent.push(Date.now());
+    if (!light) u.recent.push(Date.now());
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m.name}:generateContent`, {
         method: "POST",
@@ -66,7 +67,7 @@ export async function chatGenerate(prompt: string): Promise<{ text: string; mode
       u.rest[m.name] = Date.now() + 60e3;
     }
   }
-  if (out) u.n++;
+  if (out && !light) u.n++;
   await db.set("ai_chat", u);
   return out ? { ...out, left: left() } : { text: null, reason: "AI 가 지금 답하지 않아", left: left() };
 }

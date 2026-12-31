@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asksDiscovery, candidates, mentionedIn, sameCompany, sectors } from "../lib/discover";
+import { asksDiscovery, candidates, domestic, mentionedIn, route, sameCompany, sectors } from "../lib/discover";
+import { largest } from "../lib/themes";
 
 test("기업 찾기 물음을 가린다", () => {
   assert.ok(asksDiscovery("방산주나 조선주에서 전세계적으로 뛰어난 기업이 뭐냐"));
@@ -31,4 +32,25 @@ test("이름이 다르면 같은 회사로 보지 않는다", () => {
   assert.ok(sameCompany("HD현대중공업", "HD현대중공업"));
   assert.equal(sameCompany("BAE Systems", "Boeing Company"), false);
   assert.equal(sameCompany("Lockheed Martin", ""), false);
+});
+
+test("AI 의 분류 답에서 분야와 목록에 있는 묶음만 읽는다", () => {
+  const names = ["화장품", "방위산업/전쟁 및 테러", "우주항공과국방"];
+  assert.deepEqual(route("분야: 국방\n묶음: 방위산업/전쟁 및 테러; 우주항공과국방; 없는 묶음", names), { topics: ["국방"], groups: ["방위산업/전쟁 및 테러", "우주항공과국방"] });
+  assert.deepEqual(route("분야: 장난감\n묶음: 없음", names), { topics: ["장난감"], groups: [] });
+  assert.deepEqual(route("분야: 방위산업\n묶음: 방위산업", names)?.groups, ["방위산업/전쟁 및 테러"]);
+  assert.deepEqual(route("분야: 국방\n묶음: 우주항공과 국방", names)?.groups, ["우주항공과국방"]);
+  assert.equal(route("아니오", names), null);
+});
+
+test("국내 줄에서 검색한 목록에 있는 이름만 남긴다", () => {
+  const stocks = [{ name: "골프존홀딩스" }, { name: "오로라" }];
+  const r = domestic("설명입니다.\n국내: 오로라; 지어낸회사", stocks);
+  assert.deepEqual([r.text, r.list.map((s) => s.name)], ["설명입니다.", ["오로라"]]);
+  assert.equal(domestic("줄이 없는 답", stocks).list.length, 2);
+});
+
+test("분야의 종목은 시가총액 큰 순으로, ETF 와 우선주는 뺀다", () => {
+  const s = (itemCode: string, marketValueRaw: string, stockEndType = "stock") => ({ itemCode, stockName: itemCode, marketValueRaw, stockEndType });
+  assert.deepEqual(largest([s("000010", "1"), s("000020", "3"), s("000025", "9"), s("000030", "5", "etf")], 5).map((m) => m.code), ["000020", "000010"]);
 });

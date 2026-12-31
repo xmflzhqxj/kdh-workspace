@@ -146,20 +146,27 @@ const size = (cap: number, market: Found["market"]) => {
 };
 
 function Companies({ list }: { list: Found[] }) {
+  // 국내는 검색한 테마·업종마다, 해외는 한데 묶는다
+  const titleOf = (f: Found) => f.group ?? (f.market === "US" ? "미국 상장" : "국내 상장");
   return (
-    <div className="mt-2">
-      <ul className="num divide-y divide-line rounded-lg bg-white px-3 text-sm">
-        {list.map((f) => (
-          <li key={f.symbol} className="py-2">
-            <p className="flex justify-between gap-3"><b className="min-w-0 truncate">{f.name}</b><b className="shrink-0">{money(f.price, f.market)}</b></p>
-            <p className="flex justify-between gap-3 text-xs text-muted">
-              <span className="min-w-0 truncate">{f.symbol}{f.cap != null && ` · 시가총액 ${size(f.cap, f.market)}`}</span>
-              <span className={`shrink-0 font-semibold ${tone(f.day)}`}>{signed(f.day, 1)}</span>
-            </p>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-1 text-xs text-muted">시세는 KB 에서 방금 읽었습니다. 장이 닫혀 있으면 마지막 값입니다</p>
+    <div className="mt-2 space-y-2">
+      {[...new Set(list.map(titleOf))].map((title) => (
+        <section key={title}>
+          <h3 className="mb-1 text-xs font-semibold text-muted">{title}</h3>
+          <ul className="num divide-y divide-line rounded-lg bg-white px-3 text-sm">
+            {list.filter((f) => titleOf(f) === title).map((f) => (
+              <li key={f.symbol} className="py-2">
+                <p className="flex justify-between gap-3"><b className="min-w-0 truncate">{f.name}</b><b className="shrink-0">{money(f.price, f.market)}</b></p>
+                <p className="flex justify-between gap-3 text-xs text-muted">
+                  <span className="min-w-0 truncate">{f.symbol}{f.cap != null && ` · 시가총액 ${size(f.cap, f.market)}`}</span>
+                  <span className={`shrink-0 font-semibold ${tone(f.day)}`}>{signed(f.day, 1)}</span>
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="text-xs text-muted">국내 회사는 네이버 증권 분류에서 골랐고, 시세는 KB 에서 방금 읽은 값입니다. 장이 닫혀 있으면 마지막 값입니다</p>
     </div>
   );
 }
