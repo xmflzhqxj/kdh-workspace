@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { COOKIE, getPassword, validSession, type PasswordRecord } from "./lib/auth";
 
-/** 잔고가 보이는 앱이므로 잠근다. 비밀번호가 아직 없으면 설정 화면만 열린다. */
-const ALWAYS = ["/api/cron/scan", "/sw.js", "/manifest.webmanifest", "/launch.html", "/api/push/ack"];
+/** 잔고가 보이는 앱이므로 잠근다. 비밀번호가 아직 없으면 설정 화면만 열린다. /api/readonly/summary 는 라우트가 읽기 키를 확인한다. */
+const ALWAYS = ["/api/cron/scan", "/sw.js", "/manifest.webmanifest", "/launch.html", "/api/push/ack", "/api/readonly/summary"];
 
 // 모든 요청이 DB 를 기다리지 않게 1분 동안 기억한다. 맞지 않으면 다시 읽는다
 let cached: { record: PasswordRecord; at: number } | null = null;

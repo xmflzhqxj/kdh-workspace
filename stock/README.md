@@ -78,6 +78,7 @@ stock/
 
 - 이 GitHub 저장소는 **공개**다. `.env.local` 은 커밋 제외 대상이니 강제로 추가하지 말 것. 키·계좌번호를 코드나 문서에 적지 않는다.
 - 키가 노출됐다고 생각되면 KB 에서 즉시 폐기하고 다시 발급받는다.
+- 읽기 전용 API(`/api/readonly/summary`) 키를 바꾸려면 `openssl rand -hex 32` 로 새 값을 만들어 Vercel 환경변수 `PICKLE_READ_KEY` 를 교체하고 다시 배포한다(이전 키는 그때부터 401).
 
 ## 예측과 실제
 
