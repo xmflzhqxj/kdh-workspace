@@ -166,7 +166,7 @@ function Companies({ list }: { list: Found[] }) {
           </ul>
         </section>
       ))}
-      <p className="text-xs text-muted">국내 회사는 네이버 증권 분류에서 골랐고, 시세는 KB 에서 방금 읽은 값입니다. 장이 닫혀 있으면 마지막 값입니다</p>
+      <p className="text-xs text-muted">네이버 증권·Yahoo 의 업종 목록에서 골랐고, 시세는 KB 에서 방금 읽은 값입니다. 장이 닫혀 있으면 마지막 값입니다</p>
     </div>
   );
 }

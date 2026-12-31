@@ -29,7 +29,7 @@ export function usable(u: ChatUsage, now = Date.now()) {
 }
 
 /** light: 분야 가리기 같은 짧은 일. 가벼운 모델만 쓰고 채팅 답변 횟수에는 세지 않는다 */
-export async function chatGenerate(prompt: string, light = false): Promise<{ text: string; model: string; left: number } | { text: null; reason: string; left: number }> {
+export async function chatGenerate(prompt: string, { light = false, until: deadline = Infinity } = {}): Promise<{ text: string; model: string; left: number } | { text: null; reason: string; left: number }> {
   const key = process.env.GEMINI_API_KEY;
   const date = quotaDay();
   const saved = await db.get<ChatUsage>("ai_chat");
@@ -40,10 +40,10 @@ export async function chatGenerate(prompt: string, light = false): Promise<{ tex
   u.recent = u.recent.filter((t) => Date.now() - t < 60e3);
   if (!light && u.recent.length >= PER_MINUTE) return { text: null, reason: "1분에 물을 수 있는 횟수를 넘어(1분 뒤 다시)", left: left() };
 
-  const until = Date.now() + 40e3; // 화면이 기다리는 한도
+  const until = Math.min(deadline, Date.now() + (light ? 8e3 : 40e3)); // 화면이 기다리는 한도. light 는 모두 합쳐 8초
   let out: { text: string; model: string } | null = null;
   for (const m of usable(u).filter((m) => !light || m.name.includes("lite"))) {
-    const wait = Math.min(light ? 8e3 : 22e3, until - Date.now());
+    const wait = Math.min(22e3, until - Date.now());
     if (wait < 5e3) break;
     u.by[m.name] = (u.by[m.name] ?? 0) + 1;
     if (!light) u.recent.push(Date.now());

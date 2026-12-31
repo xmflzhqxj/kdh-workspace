@@ -57,6 +57,23 @@ export async function fetchProfile(ticker: string): Promise<Profile> {
   };
 }
 
+/** Yahoo 의 업종 구분. 분야를 물으면 여기서 해외(미국 상장) 기업을 찾는다 */
+export const INDUSTRIES = "aerospace-defense airlines apparel-manufacturing auto-manufacturers auto-parts banks-diversified beverages-non-alcoholic beverages-wineries-distilleries biotechnology building-materials chemicals communication-equipment computer-hardware confectioners consumer-electronics copper credit-services drug-manufacturers-general electrical-equipment-parts electronic-components electronic-gaming-multimedia engineering-construction entertainment farm-heavy-construction-machinery footwear-accessories furnishings-fixtures-appliances gambling gold household-personal-products information-technology-services insurance-diversified integrated-freight-logistics internet-content-information internet-retail leisure lodging luxury-goods marine-shipping medical-devices oil-gas-integrated other-industrial-metals-mining packaged-foods publishing railroads recreational-vehicles residential-construction restaurants security-protection-services semiconductor-equipment-materials semiconductors software-application software-infrastructure solar specialty-industrial-machinery specialty-retail steel telecom-services tobacco travel-services uranium utilities-independent-power-producers utilities-regulated-electric utilities-renewable waste-management".split(" ");
+
+/** 업종의 큰 회사들 (미국 상장, 시가총액 순) */
+export async function fetchIndustry(key: string): Promise<{ symbol: string; name: string }[]> {
+  session ??= open();
+  const { cookie, crumb } = await session.catch((e) => {
+    session = null;
+    throw e;
+  });
+  const res = await fetch(`https://query1.finance.yahoo.com/v1/finance/industries/${key}?formatted=false&region=US&lang=en-US&crumb=${encodeURIComponent(crumb)}`, { headers: { ...UA, cookie }, cache: "no-store", signal: AbortSignal.timeout(6000) });
+  if (res.status === 401) session = null;
+  if (!res.ok) return [];
+  const list: { symbol?: string; name?: string }[] = (await res.json())?.data?.topCompanies ?? [];
+  return list.flatMap((c) => (c.symbol && c.name && /^[A-Z]{1,5}$/.test(c.symbol) ? [{ symbol: c.symbol, name: c.name }] : [])).slice(0, 15);
+}
+
 export interface Earning {
   at: string; // 발표 시각 (ISO)
   estimate: number | null; // 증권사 예상 주당이익
