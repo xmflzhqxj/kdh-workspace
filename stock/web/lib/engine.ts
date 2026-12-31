@@ -267,7 +267,8 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
 
   // 한 번 확인된 영향은 사건이 끝날 때까지 유지해 하루하루 뒤집히지 않게 한다
   // 다른 나라로 번지는 영향은 일어난 뒤 4주까지만 본다 (전쟁이 길어져도 계속 팔라고 하지 않는다)
-  const shock = major.filter((e) => Date.now() - Date.parse(e.since) < 28 * 86400e3);
+  // 미국의 공습(strike)은 알리기만 하고 타이밍은 바꾸지 않는다 (STRATEGY.md)
+  const shock = major.filter((e) => !e.strike && Date.now() - Date.parse(e.since) < 28 * 86400e3);
   if (shock.length && (before?.rule === "X-SPILL" || (s.move5 <= -c.spillDrop && s.below20))) {
     return make("매도", "X-SPILL", `${NATION[shock[0].country]}의 중대한 변수 뒤에 이 종목도 꺾여(20일 평균 아래) 매도타이밍입니다.`);
   }

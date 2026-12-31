@@ -198,7 +198,9 @@ function WorldIssues({ events, onRemove }: { events: MarketEvent[]; onRemove: (k
       e.type === "major"
         ? e.war
           ? `${nation} 전쟁이 이어지고 있습니다${sell}`
-          : `${nation}에 중대한 변수가 생겼습니다${sell}`
+          : e.strike
+            ? `미국이 ${nation} 지역을 군사 공격했습니다`
+            : `${nation}에 중대한 변수가 생겼습니다${sell}`
         : e.type === "cut"
           ? `${nation}이 금리를 내려 ${e.country === "US" ? "미국·한국" : nation} 주식은 매수타이밍입니다`
           : `${nation}이 금리를 올려 주식에는 부담입니다`;

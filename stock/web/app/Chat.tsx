@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent as Touch } from "react";
 import type { Holding } from "@/lib/chat";
+import type { Found } from "@/lib/discover";
 import { money, send, signed, tone, when, won } from "./shared";
 
 interface Msg {
@@ -9,6 +10,7 @@ interface Msg {
   text: string;
   source?: "app" | "ai" | "fallback" | "error";
   holdings?: Holding[];
+  found?: Found[];
   news?: { title: string; link: string; date: string }[];
 }
 
@@ -137,12 +139,38 @@ function Holdings({ list }: { list: Holding[] }) {
   );
 }
 
+/** 시가총액을 조·억 단위로 */
+const size = (cap: number, market: Found["market"]) => {
+  const [unit, big, small] = market === "KR" ? ["원", 1e12, 1e8] : ["달러", 1e12, 1e8];
+  return cap >= big ? `${(cap / big).toFixed(1)}조 ${unit}` : `${Math.round(cap / small).toLocaleString("ko-KR")}억 ${unit}`;
+};
+
+function Companies({ list }: { list: Found[] }) {
+  return (
+    <div className="mt-2">
+      <ul className="num divide-y divide-line rounded-2xl bg-white px-3 text-sm">
+        {list.map((f) => (
+          <li key={f.symbol} className="py-2">
+            <p className="flex justify-between gap-3"><b className="min-w-0 truncate">{f.name}</b><b className="shrink-0">{money(f.price, f.market)}</b></p>
+            <p className="flex justify-between gap-3 text-xs text-muted">
+              <span className="min-w-0 truncate">{f.symbol}{f.cap != null && ` · 시가총액 ${size(f.cap, f.market)}`}</span>
+              <span className={`shrink-0 font-semibold ${tone(f.day)}`}>{signed(f.day, 1)}</span>
+            </p>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs text-muted">시세는 KB 에서 방금 읽었습니다. 장이 닫혀 있으면 마지막 값입니다</p>
+    </div>
+  );
+}
+
 function Message({ m }: { m: Msg }) {
   if (m.role === "user") return <li className="ml-auto w-fit max-w-[82%] whitespace-pre-wrap rounded-[1.25rem] rounded-br-md bg-primary px-3.5 py-2.5 text-white">{m.text}</li>;
   return (
     <li className="mr-auto w-fit max-w-[92%] rounded-[1.25rem] rounded-bl-md bg-card px-3.5 py-2.5">
       <p className={`whitespace-pre-wrap ${m.source === "error" ? "text-up" : ""}`}>{m.text}</p>
       {!!m.holdings?.length && <Holdings list={m.holdings} />}
+      {!!m.found?.length && <Companies list={m.found} />}
       {!!m.news?.length && (
         <details className="mt-1">
           <summary className="min-h-11 rounded-lg py-3 text-sm font-semibold text-muted">확인한 뉴스 {m.news.length}개</summary>
@@ -226,7 +254,7 @@ export default function Chat({ example }: { example?: string }) {
       // 앱이 KB 잔고로 답한 말은 빼고 보낸다 (서버가 대화 기록을 AI 에게 넘긴다)
       const r = await send("/api/chat", { messages: next.filter((m) => m.source !== "error" && m.source !== "app").slice(-7).map((m) => ({ role: m.role, text: m.text })) });
       if (typeof r.left === "number") setLeft(r.left);
-      setLog((l) => [...l, { role: "ai", text: r.text, source: r.source, holdings: r.holdings, news: r.news }]);
+      setLog((l) => [...l, { role: "ai", text: r.text, source: r.source, holdings: r.holdings, found: r.found, news: r.news }]);
     } catch (e) {
       setLog((l) => [...l, { role: "ai", text: `답을 받지 못했습니다. ${(e as Error).message}`, source: "error" }]);
     }

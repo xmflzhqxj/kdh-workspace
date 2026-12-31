@@ -1,16 +1,37 @@
 import { NextResponse } from "next/server";
 import { asksHolding, brief, chatGuide, holdingAnswer, holdingOf, keywords, market, mentioned, plain, prompt, roster, type Turn } from "@/lib/chat";
 import { db } from "@/lib/db";
+import { asksDiscovery, candidates, sameCompany, sectors, type Candidate, type Found } from "@/lib/discover";
+import { kbSession } from "@/lib/kb";
 import type { Reaction } from "@/lib/reaction";
 import type { Agents, Learned } from "@/lib/learn";
 import { kstDay } from "@/lib/insight";
-import { fetchSeries } from "@/lib/market";
+import { fetchName, fetchSeries } from "@/lib/market";
 import { fetchNews } from "@/lib/news";
 import { chatGenerate } from "@/lib/quota";
 import { loadStrategy } from "@/lib/strategy";
 import type { News, Position, Snapshot } from "@/lib/types";
 
 export const maxDuration = 60;
+
+/** AI 가 댄 후보를 KB 에서 조회한다. 코드와 이름이 맞지 않는 것은 뺀다. KB 가 안 되면 글만 답한다 */
+async function lookup(list: Candidate[]): Promise<Found[]> {
+  if (!list.length) return [];
+  try {
+    const kb = await kbSession({ fast: true, timeout: 5000 });
+    const found = await Promise.all(
+      list.map(async (c): Promise<Found | null> => {
+        const [q, known] = await Promise.all([kb.company(c), c.market === "US" ? fetchName(c.code).catch(() => "") : ""]);
+        const real = c.market === "US" ? known : (q?.name ?? "");
+        return q && sameCompany(c.name, real) ? { symbol: c.code, market: c.market, name: c.market === "KR" ? q.name : c.name, price: q.price, day: q.day, cap: q.cap } : null;
+      }),
+    );
+    await kb.saveCount().catch(() => {});
+    return found.filter((f): f is Found => !!f);
+  } catch {
+    return [];
+  }
+}
 
 /** 상담 채팅 (proxy.ts 가 로그인을 확인한다) */
 export async function POST(req: Request) {
@@ -40,12 +61,15 @@ export async function POST(req: Request) {
     let found = mentioned(last.text, known);
     if (asksHolding(last.text, !!found.length)) return NextResponse.json({ ...holdingAnswer(found, positions), source: "app" });
     // "그럼 그건?" 처럼 이름이 없으면 앞 질문의 종목을 잇는다
-    for (let i = turns.length - 1; i >= 0 && !found.length; i--) if (turns[i].role === "user") found = mentioned(turns[i].text, known);
+    const discovery = !found.length && asksDiscovery(last.text);
+    for (let i = turns.length - 1; i >= 0 && !found.length && !discovery; i--) if (turns[i].role === "user") found = mentioned(turns[i].text, known);
 
     const strategy = loadStrategy();
     const focus = items.filter((i) => found.some((f) => f.symbol === i.symbol));
     const words = keywords(last.text, [...found.flatMap((f) => [f.name, f.name.replace(/\s/g, "")]), "sk하이닉스", "하이닉스", "삼성전자", "삼전"]);
-    const searches = found.length
+    const searches = discovery
+      ? sectors(last.text).map((s) => fetchNews(`${s} 기업 수주 실적`, strategy.config, 6, 30))
+      : found.length
       ? found.flatMap((f) => [fetchNews(f.name, strategy.config, 8, 7), ...(words ? [fetchNews(`${f.name} ${words}`, strategy.config, 6, 30)] : [])])
       : words
         ? [fetchNews(words, strategy.config, 8, 14)]
@@ -78,7 +102,10 @@ export async function POST(req: Request) {
     );
     const holdings = positions.filter((p) => p.qty > 0 && found.some((f) => f.symbol === p.symbol)).map(holdingOf);
     const links = news.slice(0, 3).map(({ title, link, date }) => ({ title, link, date }));
-    if (answer.text !== null) return NextResponse.json({ text: plain(answer.text), source: "ai", model: answer.model, left: answer.left, holdings, news: links });
+    if (answer.text !== null) {
+      const { text, list } = candidates(answer.text);
+      return NextResponse.json({ text: plain(text), source: "ai", model: answer.model, left: answer.left, holdings, news: links, found: await lookup(list) });
+    }
 
     // AI 를 못 쓸 때도 앱이 아는 것은 답한다
     const lines = focus.map((i) => {

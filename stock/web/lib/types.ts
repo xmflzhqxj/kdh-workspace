@@ -153,6 +153,7 @@ export interface MarketEvent {
   last: string;
   ignored?: boolean;
   war?: boolean; // 전쟁은 날짜가 지나도 종전·휴전까지 남는다
+  strike?: boolean; // 미국의 공습·침공. 화면에는 일주일 남고 타이밍은 바꾸지 않는다
   place?: string; // 우리 시장이 아닌 곳(OTHER)에서 어디의 일인지
   ended?: string; // 종전·휴전을 확인한 때
 }

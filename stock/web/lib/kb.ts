@@ -164,6 +164,26 @@ export async function kbSession(opts: { fast?: boolean; timeout?: number } = {})
     return null;
   }
 
+  /** 채팅에서 찾은 기업의 시세와 시가총액. 국내는 KB 가 주는 종목 이름도 돌려준다 (미국은 이름을 주지 않는다) */
+  async function company(t: { market: "KR" | "US"; code: string }): Promise<{ name: string; price: number; day: number; cap: number | null } | null> {
+    try {
+      if (t.market === "KR") {
+        const q = await call("IVU10140", { excg_clsf: "0", shrt_cd: t.code });
+        return n(q.now_prc) > 0 ? { name: s(q.is_nm), price: n(q.now_prc), day: n(q.up_dwn_r_p2), cap: n(q.opn_prc_tl_amt) * 1e8 || null } : null; // 국내 시가총액은 억원
+      }
+      for (const exch of ["NYS", "NAS", "AMX"]) {
+        const q = await call("GSS10030", { krx_cd: exch, is_cd: t.code }).catch(() => null);
+        const now = n(q?.now_prc_p4);
+        if (!q || now <= 0) continue;
+        const before = n(q.bdy_cls_prc_p4);
+        return { name: "", price: now, day: before > 0 ? ((now / before) - 1) * 100 : 0, cap: n(q.opn_prc_tl_amt) || null };
+      }
+    } catch {
+      /* 이 기업은 시세 없이 둔다 */
+    }
+    return null;
+  }
+
   /** 거래소별 시가총액 상위. 뉴욕·나스닥을 합쳐 Top 10 을 만든다. */
   async function ranking(): Promise<Ranked[]> {
     const list: Ranked[] = [];
@@ -240,7 +260,7 @@ export async function kbSession(opts: { fast?: boolean; timeout?: number } = {})
     count = 0;
   }
 
-  return { positions, pending, quote, ranking, lookup, trades, investors, funds, saveCount };
+  return { positions, pending, quote, company, ranking, lookup, trades, investors, funds, saveCount };
 }
 
 export type KbSession = Awaited<ReturnType<typeof kbSession>>;

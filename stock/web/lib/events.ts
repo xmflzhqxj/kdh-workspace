@@ -6,7 +6,7 @@ import type { MarketEvent, News } from "./types";
  * 단계보다 앞서는 세상일(STRATEGY.md 3-1장): 금리 결정과 중대한 변수.
  * 제목의 단어로 읽으므로, 추측·과거 회고 기사를 빼고 같은 내용의 제목이 여러 개일 때만 인정한다.
  */
-const QUERIES = ["연준 기준금리", "한국은행 기준금리 금통위", "일본은행 기준금리", "전쟁 발발 선전포고 전면전", "비상계엄 탄핵안 가결 쿠데타", "관세 폭탄 전면 제재 발표"];
+const QUERIES = ["연준 기준금리", "한국은행 기준금리 금통위", "일본은행 기준금리", "전쟁 발발 선전포고 전면전", "비상계엄 탄핵안 가결 쿠데타", "관세 폭탄 전면 제재 발표", "미국 공습 단행", "미군 군사작전 폭격"];
 
 /** 아직 일어나지 않은 일 */
 const GUESS = /기대|전망|가능성|예상|관측|시사|압박|요구|주장|논의|검토|앞두|해야|할까|될까|않|동결|불발|우려|속도\s?조절|베팅|확률|신중|미리보기|주목|관전|단서|딜레마|고민|후보|예고|시점|듯|추진|위협|경고|엄포|내년|나설|(할|올릴|내릴)\s?것|\?/;
@@ -17,8 +17,16 @@ const PAST = /주년|당시|재판|특검|수사|판결|선고|혐의|내란|사
 const CALM = /휴전|종전|평화|협상|합의|철회|유예|ceasefire|peace/i;
 const MAJOR = /전쟁\s?(발발|선포)|선전\s?포고|개전|전면전|(전격|전면)\s?(침공|공습)|침공\s?개시|계엄\s?(선포|령)|비상계엄|(대통령|尹|총리).{0,10}탄핵(안|소추안)?.{0,6}가결|쿠데타\s?(발생|선언|일으)|관세\s?폭탄|전면\s?제재/;
 /** 우리 주식 시장이 아닌 곳에서 벌어진 일: 대상 나라가 따로 있다 */
-const ELSEWHERE = /우크라|러시아|러,|이란|이스라엘|가자|레바논|시리아|예멘|대만|중국|中|인도|파키스탄|베네수|멕시코|캐나다|유럽|EU|프랑스|독일|태국|캄보디아|수단|미얀마/;
+const ELSEWHERE = /우크라|러시아|러,|이란|이스라엘|가자|레바논|시리아|예멘|대만|중국|中|인도|파키스탄|베네수|멕시코|캐나다|유럽|EU|프랑스|독일|태국|캄보디아|수단|미얀마|쿠바|콜롬비아|니카라과|그린란드|이라크|리비아/;
 const WAR = /전쟁\s?(발발|선포)|선전\s?포고|개전|전면전|(전격|전면)\s?(침공|공습)|침공\s?개시/;
+/**
+ * 미국이 다른 나라를 친 군사 행동(공습·폭격·침공). 전쟁을 선포하지 않아도 알려야 한다.
+ * 맞은 나라를 따로 적을 뿐, 우리 시장의 나라(KR·US·JP)가 대상인 것으로는 읽지 않는다.
+ * 우크라이나·가자처럼 날마다 이어지는 공습이 새 사건이 되지 않게 미국이 한 일만 본다.
+ */
+const ACTOR = /미국|美|미군|트럼프/;
+const STRIKE = /(쿠바|이란|베네수엘라|베네수|예멘|시리아|레바논|이라크|리비아|멕시코|콜롬비아|니카라과|그린란드)[^,·…\-"'‘’“”]{0,10}?(공습|폭격|침공|(?<!사이버\s?)공격)/;
+const DECLARED = /전쟁\s?(발발|선포)|선전\s?포고|개전|전면전/;
 /** 전쟁이 끝났다고 전하는 말 */
 const END = /(종전|휴전|정전)\s?(협정\s?)?(에\s?)?(전격\s?)?(합의|타결|발효|선언|서명|체결)|전쟁\s?(종료|종식)\s?(선언|합의)/;
 const PLACES: [RegExp, string][] = [[/우크라|러시아|러,/, "우크라이나·러시아"], [/이란|이스라엘|가자|레바논|시리아|예멘/, "중동"], [/대만|중국|中/, "중국·대만"], [/인도|파키스탄/, "인도·파키스탄"]];
@@ -32,7 +40,7 @@ const recent = (n: News) => Date.now() - Date.parse(n.date) < 72 * 3600e3;
 
 const bare = (title: string) => title.replace(/\s[-|]\s[^-|]+$/, ""); // 끝의 언론사 이름 제거
 const targetsOf = (t: string) => (ELSEWHERE.test(t) ? [] : (Object.keys(COUNTRIES) as (keyof typeof COUNTRIES)[]).filter((k) => COUNTRIES[k].test(t)));
-export const eventKey = (e: Pick<MarketEvent, "type" | "country" | "war" | "place">) => `${e.type}:${e.country}:${e.war ? "war" : ""}:${e.place ?? ""}`;
+export const eventKey = (e: Pick<MarketEvent, "type" | "country" | "war" | "strike" | "place">) => `${e.type}:${e.country}:${e.war ? "war" : e.strike ? "strike" : ""}:${e.place ?? ""}`;
 
 /** 끝났다는 기사가 여럿인 전쟁 (순수 함수) */
 export function ended(headlines: News[], need: number, war: Pick<MarketEvent, "country" | "place">) {
@@ -61,6 +69,11 @@ export function detect(headlines: News[], need: number): Omit<MarketEvent, "last
         .sort((a, b) => a.at - b.at)[0];
       if (bank && cut !== hike) add(`${cut ? "cut" : "hike"}:${bank.k}`, n);
     }
+    const strike = ACTOR.test(t) && !DECLARED.test(t) ? STRIKE.exec(t) : null;
+    if (strike && !CALM.test(t) && !PAST.test(t) && !GUESS.test(t)) {
+      add(`major:OTHER:strike:${strike[1] === "베네수" ? "베네수엘라" : strike[1]}`, n);
+      continue;
+    }
     if (MAJOR.test(t) && !CALM.test(t) && !PAST.test(t) && !GUESS.test(t)) {
       const targets: string[] = targetsOf(t);
       // 계엄·탄핵은 나라 이름이 없으면 국내 일이다
@@ -72,8 +85,8 @@ export function detect(headlines: News[], need: number): Omit<MarketEvent, "last
   return [...found]
     .filter(([, list]) => list.length >= need)
     .map(([key, list]) => {
-      const [type, country, war, place] = key.split(":") as [MarketEvent["type"], MarketEvent["country"], string?, string?];
-      return { type, country, ...(war && { war: true }), ...(place && { place }), title: list[0].title, link: list[0].link, since: list.map((n) => n.date).sort()[0] };
+      const [type, country, kind, place] = key.split(":") as [MarketEvent["type"], MarketEvent["country"], string?, string?];
+      return { type, country, ...(kind === "war" && { war: true }), ...(kind === "strike" && { strike: true }), ...(place && { place }), title: list[0].title, link: list[0].link, since: list.map((n) => n.date).sort()[0] };
     });
 }
 

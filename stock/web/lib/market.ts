@@ -7,6 +7,13 @@ export interface Series {
   prevClose: number;
 }
 
+/** Yahoo 가 아는 회사 이름. 티커가 맞는지 확인할 때 쓴다 */
+export async function fetchName(symbol: string): Promise<string> {
+  const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol.replace(".", "-"))}?range=1d&interval=1d`, { headers: { "User-Agent": "Mozilla/5.0" }, cache: "no-store", signal: AbortSignal.timeout(6000) });
+  const meta = res.ok ? (await res.json())?.chart?.result?.[0]?.meta : null;
+  return meta?.longName ?? meta?.shortName ?? "";
+}
+
 export async function fetchSeries(symbol: string, range = "1y"): Promise<Series> {
   // "max" 를 range 로 주면 월봉이 오므로 기간을 직접 준다
   const span = range === "max" ? `period1=-2000000000&period2=${Math.floor(Date.now() / 1000)}` : `range=${range}`;
