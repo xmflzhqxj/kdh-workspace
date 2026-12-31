@@ -24,7 +24,7 @@ export const sectors = (text: string) => [...new Set(text.match(SECTORS) ?? [])]
 
 /** 새 종목을 찾아 달라는 물음인가 (내 종목에 대한 물음은 아니다) */
 export function asksDiscovery(text: string) {
-  if (/내\s|보유|갖고|팔\s?(것|까)/.test(text)) return false;
+  if (/(^|\s)내\s|보유|갖고|팔\s?(것|까)/.test(text)) return false;
   const about = /(기업|회사|업체|종목|대장주|관련주|수혜주)/.test(text) || (sectors(text).length > 0 && /주(에서|는|가|를|중|\s|$)/.test(text));
   return about && /(뛰어|좋은|유망|대표|최고|1위|대장|추천|어디|어떤|뭐|무엇|알려|찾아|있|관련주|수혜|강자|잘하)/.test(text);
 }
@@ -44,6 +44,9 @@ export function candidates(answer: string): { text: string; list: Candidate[] } 
 }
 
 const core = (name: string) => name.toLowerCase().replace(/\b(the|inc|incorporated|corp|corporation|co|company|ltd|limited|plc|holdings?|group|class [a-c])\b/g, "").replace(/[^0-9a-z가-힣]/g, "");
+
+/** 국내 후보는 답 글에 이름이 있는 것만. 말하지 않은 회사의 시세가 붙지 않게 한다 (미국은 글이 한글 표기라 견줄 수 없다) */
+export const mentionedIn = (text: string, list: Candidate[]) => list.filter((c) => c.market === "US" || text.replace(/\s/g, "").includes(c.name.replace(/\s/g, "")));
 
 /** 코드가 가리키는 회사가 AI 가 말한 그 회사인가. 틀린 코드로 남의 시세를 보여주지 않기 위해 본다 */
 export function sameCompany(said: string, real: string) {

@@ -182,7 +182,7 @@ async function scanOnce(origin: string): Promise<ScanResult> {
   // 4-1) AI 판단: 수학 계산·과거 통계·뉴스·세계 이슈를 함께 주고 단계별 확률을 묻는다. 뉴스와 사건은 직전 분석까지의 것을 쓴다
   const judged = items.filter((i) => i.signal?.since);
   const [learnedBefore, reactions, eventsBefore] = await Promise.all([db.get<Learned>("learn"), db.get<Record<string, Reaction>>("react"), db.get<MarketEvent[]>("events")]);
-  const issues = (eventsBefore ?? []).filter((e) => active(e));
+  const issues = (eventsBefore ?? []).filter((e) => active(e) && !e.strike); // 공습은 단계 판정에 넣지 않는다
   const world = {
     sig: issues.map((e) => `${e.type}:${e.country}:${e.since.slice(0, 10)}`).sort().join(),
     data: {

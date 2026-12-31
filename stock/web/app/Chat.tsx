@@ -148,7 +148,7 @@ const size = (cap: number, market: Found["market"]) => {
 function Companies({ list }: { list: Found[] }) {
   return (
     <div className="mt-2">
-      <ul className="num divide-y divide-line rounded-2xl bg-white px-3 text-sm">
+      <ul className="num divide-y divide-line rounded-lg bg-white px-3 text-sm">
         {list.map((f) => (
           <li key={f.symbol} className="py-2">
             <p className="flex justify-between gap-3"><b className="min-w-0 truncate">{f.name}</b><b className="shrink-0">{money(f.price, f.market)}</b></p>

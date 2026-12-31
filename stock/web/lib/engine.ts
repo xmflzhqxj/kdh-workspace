@@ -258,7 +258,8 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
   const country = countryOf(item.name, item.market);
   const up = s.phase[0] === "A";
   const make = (action: Action, rule: string, why: string, short = why): Call => ({ action, rule, why, short, week: s.week });
-  const major = events.filter((e) => e.type === "major");
+  // 미국의 공습(strike)은 알리기만 하고 타이밍은 바꾸지 않는다 (STRATEGY.md)
+  const major = events.filter((e) => e.type === "major" && !e.strike);
 
   const hit = major.find((e) => e.country === country);
   if (hit) return make("매도", "X-MAJOR", `${NATION[country]}에 중대한 변수(${monthDay(hit.since)}부터)가 생겨 단계(${s.phase})보다 앞서 매도타이밍입니다.`);
@@ -267,8 +268,7 @@ export function decide(item: Facts, s: Signal, events: MarketEvent[], c: Config,
 
   // 한 번 확인된 영향은 사건이 끝날 때까지 유지해 하루하루 뒤집히지 않게 한다
   // 다른 나라로 번지는 영향은 일어난 뒤 4주까지만 본다 (전쟁이 길어져도 계속 팔라고 하지 않는다)
-  // 미국의 공습(strike)은 알리기만 하고 타이밍은 바꾸지 않는다 (STRATEGY.md)
-  const shock = major.filter((e) => !e.strike && Date.now() - Date.parse(e.since) < 28 * 86400e3);
+  const shock = major.filter((e) => Date.now() - Date.parse(e.since) < 28 * 86400e3);
   if (shock.length && (before?.rule === "X-SPILL" || (s.move5 <= -c.spillDrop && s.below20))) {
     return make("매도", "X-SPILL", `${NATION[shock[0].country]}의 중대한 변수 뒤에 이 종목도 꺾여(20일 평균 아래) 매도타이밍입니다.`);
   }

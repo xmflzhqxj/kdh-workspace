@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { asksHolding, brief, chatGuide, holdingAnswer, holdingOf, keywords, market, mentioned, plain, prompt, roster, type Turn } from "@/lib/chat";
 import { db } from "@/lib/db";
-import { asksDiscovery, candidates, sameCompany, sectors, type Candidate, type Found } from "@/lib/discover";
+import { asksDiscovery, candidates, mentionedIn, sameCompany, sectors, type Candidate, type Found } from "@/lib/discover";
 import { kbSession } from "@/lib/kb";
 import type { Reaction } from "@/lib/reaction";
 import type { Agents, Learned } from "@/lib/learn";
@@ -104,7 +104,9 @@ export async function POST(req: Request) {
     const links = news.slice(0, 3).map(({ title, link, date }) => ({ title, link, date }));
     if (answer.text !== null) {
       const { text, list } = candidates(answer.text);
-      return NextResponse.json({ text: plain(text), source: "ai", model: answer.model, left: answer.left, holdings, news: links, found: await lookup(list) });
+      // AI 가 답하는 데 시간을 많이 썼어도 글은 꼭 돌려준다 (서버 제한 60초)
+      const quotes = await Promise.race([lookup(mentionedIn(text, list)), new Promise<Found[]>((done) => setTimeout(() => done([]), 8000))]);
+      return NextResponse.json({ text: plain(text), source: "ai", model: answer.model, left: answer.left, holdings, news: links, found: quotes });
     }
 
     // AI 를 못 쓸 때도 앱이 아는 것은 답한다

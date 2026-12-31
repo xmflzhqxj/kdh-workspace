@@ -9,11 +9,12 @@ export const kstDay = (at: number | string = Date.now()) => new Date(new Date(at
 export const daysUntil = (date: string, today = kstDay()) => Math.round((Date.parse(date) - Date.parse(today)) / DAY);
 export const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
-/** 세계 이슈에 보여줄 것. 전쟁은 끝날 때까지, 미국의 공습·침공은 일주일, 나머지(금리 결정·돌발 사건)는 그날과 다음 날만 */
+/** 세계 이슈에 보여줄 것. 전쟁은 끝날 때까지, 미국의 공습·침공은 마지막 보도 뒤 일주일, 나머지(금리 결정·돌발 사건)는 그날과 다음 날만 */
 export function listed(e: MarketEvent, today = kstDay()) {
   if (e.ignored) return false;
   if (e.war) return !e.ended;
-  return kstDay(e.since) >= kstDay(Date.parse(today) - (e.strike ? 6 : 1) * DAY);
+  // 공습은 보도가 이어지는 동안과 그 뒤 일주일 (길어도 active 의 4주)
+  return e.strike ? kstDay(e.last || e.since) >= kstDay(Date.parse(today) - 6 * DAY) : kstDay(e.since) >= kstDay(Date.parse(today) - DAY);
 }
 
 /** 실적발표 예상이 좋은 쪽인지. growth: 증권사 예상 이익의 전년 같은 분기 대비. 2% 안쪽은 비슷한 것으로 본다 */

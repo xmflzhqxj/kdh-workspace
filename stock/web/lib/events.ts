@@ -26,10 +26,25 @@ const WAR = /전쟁\s?(발발|선포)|선전\s?포고|개전|전면전|(전격|�
  */
 const ACTOR = /미국|美|미군|트럼프/;
 const STRIKE = /(쿠바|이란|베네수엘라|베네수|예멘|시리아|레바논|이라크|리비아|멕시코|콜롬비아|니카라과|그린란드)[^,·…\-"'‘’“”]{0,10}?(공습|폭격|침공|(?<!사이버\s?)공격)/;
-const DECLARED = /전쟁\s?(발발|선포)|선전\s?포고|개전|전면전/;
+/** 전쟁(발발·선전포고·전면 침공)은 여기서 빼고 아래 MAJOR 로 읽어 종전·휴전까지 남긴다 */
+const DECLARED = /전쟁\s?(발발|선포)|선전\s?포고|개전|전면전|(전격|전면)\s?침공|전면\s?공습|침공\s?개시/;
+/** 미국이 함께하지 않는 다른 나라의 공격 */
+const OTHERS = /이스라엘|사우디|튀르키예|터키|후티|헤즈볼라/;
+const JOINT = /(미국|美)\s?([·ㆍ‧∙]|과|와)\s?이스라엘|이스라엘\s?([·ㆍ‧∙]|과|와)\s?(미국|美)/;
+
+/** 제목이 "미국이 어느 나라를 쳤다"고 말하면 맞은 나라를 돌려준다 */
+function struck(t: string): string | null {
+  const m = ACTOR.test(t) && !DECLARED.test(t) && (!OTHERS.test(t) || JOINT.test(t)) ? STRIKE.exec(t) : null;
+  if (!m) return null;
+  const between = t.slice(m.index + m[1].length, m.index + m[0].length - m[2].length);
+  // 그 나라가 때린 쪽이거나("이란이 … 공격"), 맞은 것이 그 나라 안의 미군인 것은 뺀다
+  if (/^(군)?(이|가)(\s|$)/.test(between) || /미군|미국|美|기지|함정|대사관/.test(between)) return null;
+  if (new RegExp(`(러시아|러)(군)?[,가이]?\\s?${m[1]}`).test(t)) return null;
+  return m[1] === "베네수" ? "베네수엘라" : m[1];
+}
 /** 전쟁이 끝났다고 전하는 말 */
 const END = /(종전|휴전|정전)\s?(협정\s?)?(에\s?)?(전격\s?)?(합의|타결|발효|선언|서명|체결)|전쟁\s?(종료|종식)\s?(선언|합의)/;
-const PLACES: [RegExp, string][] = [[/우크라|러시아|러,/, "우크라이나·러시아"], [/이란|이스라엘|가자|레바논|시리아|예멘/, "중동"], [/대만|중국|中/, "중국·대만"], [/인도|파키스탄/, "인도·파키스탄"]];
+const PLACES: [RegExp, string][] = [[/우크라|러시아|러,/, "우크라이나·러시아"], [/이란|이스라엘|가자|레바논|시리아|예멘/, "중동"], [/대만|중국|中/, "중국·대만"], [/인도|파키스탄/, "인도·파키스탄"], [/쿠바/, "쿠바"], [/베네수/, "베네수엘라"]];
 const placeOf = (t: string) => PLACES.find(([re]) => re.test(t))?.[1] ?? "해외";
 const COUNTRIES = { KR: /한국|韓|국내|서울|북한|北|코스피/, US: /미국|美|뉴욕|워싱턴/, JP: /일본|日|도쿄/ } as const;
 const BANKS = { US: /연준|FOMC|Fed\b|파월|美\s?(기준)?금리|미국?\s?(기준)?금리|美\s?중앙은행/, KR: /한은|한국은행|금통위/, JP: /일본은행|日銀|BOJ|일은\b/ } as const;
@@ -69,9 +84,9 @@ export function detect(headlines: News[], need: number): Omit<MarketEvent, "last
         .sort((a, b) => a.at - b.at)[0];
       if (bank && cut !== hike) add(`${cut ? "cut" : "hike"}:${bank.k}`, n);
     }
-    const strike = ACTOR.test(t) && !DECLARED.test(t) ? STRIKE.exec(t) : null;
+    const strike = struck(t);
     if (strike && !CALM.test(t) && !PAST.test(t) && !GUESS.test(t)) {
-      add(`major:OTHER:strike:${strike[1] === "베네수" ? "베네수엘라" : strike[1]}`, n);
+      add(`major:OTHER:strike:${strike}`, n);
       continue;
     }
     if (MAJOR.test(t) && !CALM.test(t) && !PAST.test(t) && !GUESS.test(t)) {
